@@ -1,0 +1,17 @@
+build/
+build-host/
+ps3dev/
+*.elf
+*.self
+*.pkg
+*.map
+preview/*.ppm
+__pycache__/
+
+# local previews and test renders
+/preview/
+preview-*/
+# PKG extractor with a console key: kept local
+tools/unpkg.py
+# the PS3 build workflow (never run yet): kept local for now
+.github/workflows/
