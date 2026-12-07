@@ -11,13 +11,15 @@
  * a slightly smaller z than the previous one, so later draws always pass and
  * painter's order is preserved. */
 #include <string.h>
+#include <stdint.h>
+#include <unistd.h>
 #include <tiny3d.h>
 #include <rsx/rsx.h>          /* 0.9.6: the scaled blits (librsx, already linked) */
 #include "render.h"
 #include "ps3_platform.h"
 #include "log.h"
 
-typedef struct { u32 offset; int w, h, valid; u32 fmt, bpp; u32 *ptr; u32 pitch; } T3Tex;   /* pitch 0: w * bpp */
+typedef struct { u32 offset; int w, h, valid; u32 fmt, bpp; u32 *ptr; u32 pitch; u32 used; } T3Tex;   /* pitch 0: w * bpp; used: last frame (g_seq) that drew it */
 
 static T3Tex g_tex[TEX_COUNT_ALL];
 static u16 *g_cover_mem[R_COVER_SLOTS];   /* RSX memory, R_COVER_SLOT_BYTES each */
@@ -38,6 +40,103 @@ R3Stats g_r3_stats;
  * used to turn the depth test off for the 2D UI, which is drawn in order. */
 void rsxtiny_DepthTestEnable(void *context, uint32_t enable);
 void rsxtiny_DepthWriteEnable(void *context, uint32_t enable);
+
+/* ---- 1.6.8: the CPU builds a frame while the RSX draws the one before ---
+ * Until 1.6.7 the main loop waited for the RSX to finish frame N before it
+ * built frame N+1, because Tiny3D writes every frame's vertices into one
+ * buffer from its start: the two took turns, so a frame cost CPU time + RSX
+ * time (10 + 9 ms in All in One Flow on Stage = 45 fps although each alone
+ * fits in 16.7 ms). Now each frame gets its own half of the buffer: frame N
+ * in one half, N+1 in the other. tiny3d_Flip(N+1) waits for frame N's flip
+ * (Tiny3D's own waitFlip), so when frame N+2 writes into N's half again, N
+ * is drawn. Tiny3D keeps its write position in file-local variables; the
+ * Makefile builds libtiny3d_cfp.a with them made global (objcopy, code
+ * unchanged):
+ *   pos_rsx_vertex   byte offset of the next vertex (tiny3d_Flip sets 0)
+ *   off_start_vertex byte offset of the open polygon's first vertex
+ *   size_rsx_vertex  the end Tiny3D checks before each vertex (put_vertex
+ *                    drops vertices past size - 1023 and raises its alarm)
+ * Textures the CPU rewrites in place are the other memory both share: frame
+ * N may still be sampling one while N+1 is built. Each texture remembers the
+ * last frame that drew it; rewriting one the frame in flight uses first waits
+ * for that frame's flip (rare: colour crossfades, thumbnails).
+ * No RSX command is added: a first try with RSX time stamps froze the RSX
+ * (PSL1GHT's rsxSetTimeStamp writes its argument one word too far, a known
+ * bug) and a frozen RSX can only be cleared by turning the PS3 off. */
+extern int pos_rsx_vertex, off_start_vertex, size_rsx_vertex;
+static u32 g_vhalf_bytes;               /* 0: one buffer as before (the set-up failed) */
+static int g_vhalf;                     /* the half this frame writes into */
+static u32 g_seq;                       /* frame number, 1 = the first */
+R3Frame g_r3_frame;
+
+/* the command ring (main.c's gcmInitBody wrapper), for the log's command bytes */
+static uintptr_t g_ring_base;
+static u32 g_ring_size, g_cmd_at;
+void ps3_render_cmd_ring(const void *base, u32 size) { g_ring_base = (uintptr_t)base; g_ring_size = size; }
+static u32 cmd_pos(void)
+{
+    const gcmContextData *c = (const gcmContextData *)tiny3d_Get_GCM_Context();
+    return (u32)c->current - (u32)g_ring_base;      /* 32-bit pointers in the context */
+}
+
+/* wait until the flip queued by the last tiny3d_Flip has happened: that
+ * frame is drawn. Same poll as Tiny3D's waitFlip, without its reset (its
+ * next waitFlip then sees "done" at once and resets). 100 ms at most. */
+void ps3_render_wait_frame_done(void)
+{
+    int n = 500;
+    while (n-- > 0 && (s32)gcmGetFlipStatus() > 0) usleep(200);
+}
+
+void ps3_render_vertex_setup(u32 total_bytes)
+{
+    u32 half = (total_bytes / 2u) & ~63u;
+    if ((u32)size_rsx_vertex < total_bytes || half < 256u * 1024u) {
+        log_printf("render: vertex buffer is %d bytes, not %u: frames are not overlapped", size_rsx_vertex, (unsigned)total_bytes);
+        return;
+    }
+    g_vhalf_bytes = half;
+    g_vhalf = 0;
+    size_rsx_vertex = (int)half;        /* frame 1 writes the first half */
+    log_printf("render: CPU and RSX overlap, two vertex halves of %u KB", (unsigned)(half / 1024u));
+}
+
+int ps3_render_overlapped(void) { return g_vhalf_bytes != 0; }
+
+/* the frame's last vertex is written: note what it used */
+void ps3_render_frame_end(void)
+{
+    u32 used = (u32)pos_rsx_vertex - (g_vhalf ? g_vhalf_bytes : 0u);
+    if (used > g_r3_frame.vbytes_peak) g_r3_frame.vbytes_peak = used;
+    if (g_ring_size) {
+        u32 now = cmd_pos(), n = now >= g_cmd_at ? now - g_cmd_at : g_ring_size - (g_cmd_at - now);
+        if (n > g_r3_frame.cmd_peak) g_r3_frame.cmd_peak = n;
+    }
+}
+
+/* right after tiny3d_Flip (which set the write position back to 0): the next
+ * frame goes into the other half */
+void ps3_render_after_flip(void)
+{
+    if (!g_vhalf_bytes) return;
+    g_vhalf ^= 1;
+    if (g_vhalf) {
+        pos_rsx_vertex = off_start_vertex = (int)g_vhalf_bytes;
+        size_rsx_vertex = (int)(2u * g_vhalf_bytes);
+    } else {
+        size_rsx_vertex = (int)g_vhalf_bytes;
+    }
+}
+
+/* before the CPU rewrites a texture in place: if the frame the RSX may still
+ * be drawing (g_seq - 1) or this one used it, wait for the last flip */
+static void tex_wait_idle(const T3Tex *t)
+{
+    if (!g_vhalf_bytes || !t->used || t->used + 1u < g_seq) return;
+    if ((s32)gcmGetFlipStatus() <= 0) return;
+    g_r3_frame.tex_waits++;
+    ps3_render_wait_frame_done();
+}
 
 
 int ps3_render_init(u32 pool_bytes)
@@ -169,6 +268,7 @@ int r_web_upload(int tex, int w, int h, const unsigned char *rgba)
         dst = g_web_mem[slot];
     }
     pitch = WEB_PITCH(w);
+    tex_wait_idle(&g_tex[tex]);
     for (y = 0; y < h; y++) {
         u32 *row = (u32 *)((u8 *)dst + (size_t)y * pitch);
         const unsigned char *p = rgba + (size_t)y * (size_t)w * 4u;
@@ -185,6 +285,8 @@ int r_web_upload(int tex, int w, int h, const unsigned char *rgba)
 
 void ps3_render_frame_begin(void)
 {
+    g_seq++;
+    if (g_ring_size) g_cmd_at = cmd_pos();
     g_z = 65000.0f;
     g_bound_tex = -1;
     g_last_kind = -1;
@@ -263,6 +365,7 @@ static void open_if_needed(void)
         const T3Tex *t = &g_tex[g_cur_tex];
         g_r3_stats.tex_binds++;
         g_bound_tex = g_cur_tex;
+        g_tex[g_cur_tex].used = g_seq;
         /* CLAMP, not tiny3d_SetTexture's REPEAT: with repeat, filtering at an
          * image's edge blends in the opposite edge, which drew thin lines
          * across trimmed tab logos (tiny3d.h: tiny3d_SetTextureWrap, TEXTWRAP_CLAMP) */
@@ -352,6 +455,7 @@ int r_texture_update_rgba(int tex, int w, int h, const unsigned char *rgba)
     if (tex < 0 || tex >= TEX_COUNT_FIXED || w <= 0 || h <= 0) return -1;
     t = &g_tex[tex];
     if (!t->valid || !t->ptr || t->w != w || t->h != h || t->bpp != 4) return r_texture_upload_rgba(tex, w, h, rgba);
+    tex_wait_idle(t);
     for (i = 0; i < n; i++) {           /* same size: overwrite (no pool space used) */
         const unsigned char *p = rgba + (size_t)i * 4u;
         t->ptr[i] = ((u32)p[3] << 24) | ((u32)p[0] << 16) | ((u32)p[1] << 8) | (u32)p[2];
@@ -369,6 +473,7 @@ int r_texture_update_rgba_rows(int tex, int w, int h, int y0, int y1, const unsi
         return r_texture_upload_rgba(tex, w, h, rgba) == 0 ? 1 : -1;
     if (y0 < 0) y0 = 0;
     if (y1 > h) y1 = h;
+    tex_wait_idle(t);
     for (i = y0 * w; i < y1 * w; i++) {
         const unsigned char *p = rgba + (size_t)i * 4u;
         t->ptr[i] = ((u32)p[3] << 24) | ((u32)p[0] << 16) | ((u32)p[1] << 8) | (u32)p[2];

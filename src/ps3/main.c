@@ -18,6 +18,8 @@
 #include <sys/systime.h>
 #include <sys/thread.h>
 #include <sys/file.h>
+#include <stdint.h>
+#include <ppu-lv2.h>
 #include <sysutil/sysutil.h>
 #include <tiny3d.h>
 
@@ -30,7 +32,7 @@
 #include "ps3_cobra.h"
 #include "ui.h"
 
-#define VERTEX_BUFFER_BYTES (4u * 1024u * 1024u)
+#define VERTEX_BUFFER_BYTES (8u * 1024u * 1024u)   /* 1.6.8: two 4 MB halves, one per frame in flight (was one 4 MB buffer) */
 #define TEXTURE_POOL_BYTES  (48u * 1024u * 1024u)   /* UI atlases, case images, the background (1.3.0: 1920x1080, was 32 MB) */
 
 static Library g_lib;
@@ -38,6 +40,7 @@ static App g_app;
 static unsigned char g_scratch[UI_SCRATCH_BYTES];
 static volatile int g_sys_exit;
 static int g_saved_on_exit;
+static unsigned free_ram_kb(void);           /* 1.6.8 */
 
 static double now_seconds(void)
 {
@@ -266,20 +269,6 @@ static void on_exit_handler(void)
     ps3_pad_end();
 }
 
-/* Wait until the flip queued by the last tiny3d_Flip has happened. The RSX
- * runs the command stream in order, so once that flip is done every draw of
- * the previous frame is finished and the vertex buffer is free to reuse.
- * Same flip-status poll Tiny3D's own waitFlip() uses (rsxutil.c), but WITHOUT
- * gcmResetFlipStatus(): Tiny3D's next waitFlip() then sees "done" at once and
- * does the reset itself. gcmGetFlipStatus() comes from <rsx/gcm_sys.h>,
- * which tiny3d.h already includes (declared there as u32; Tiny3D casts it to
- * a signed int). 0 = flip done, >0 = still pending, <0 = error. */
-static void wait_gpu_frame_done(void)
-{
-    int n = 500;                      /* 500 x 200 us = 100 ms safety cap */
-    while (n-- > 0 && (s32)gcmGetFlipStatus() > 0) usleep(200);
-}
-
 /* 1.5.1: a developer's screenshot. webMAN can only photograph the XMB, so
  * when <data>/shot.req appears (put there over FTP) the last finished frame
  * is saved as <data>/shot.bmp (24-bit, full size) and the request removed.
@@ -300,6 +289,7 @@ static void dev_screenshot_poll(void)
     tick = 0;
     if (sysLv2FsStat(SHOT_REQ, &st) != 0) return;
     sysLv2FsUnlink(SHOT_REQ);
+    ps3_render_wait_frame_done();   /* 1.6.8: the frame just sent is still being drawn: wait until it is shown */
     fb = (const u32 *)Video_buffer[Video_currentBuffer ^ 1];    /* the one just shown (Tiny3D swaps after its flip) */
     rowb = (w * 3 + 3) & ~3;
     row = (unsigned char *)malloc((size_t)rowb);
@@ -328,25 +318,29 @@ static void dev_screenshot_poll(void)
 
 /* Frame-time log: a summary every 10 s plus any frame slower than 50 ms
  * (rate-limited), so a pasted log shows whether the app keeps 60 fps. */
-static void frame_stats(float dt, double draw_s, double wait_s)
+static void frame_stats(float dt, double upd_s, double draw_s, double wait_s)
 {
     static float acc, worst;
-    static double draw_acc, wait_acc, draw_worst;
+    static double draw_acc, wait_acc, draw_worst, upd_acc;
     static int frames, slow_logged;
     acc += dt; frames++;
-    draw_acc += draw_s; wait_acc += wait_s;
+    draw_acc += draw_s; wait_acc += wait_s; upd_acc += upd_s;
     if (dt > worst) worst = dt;
     if (draw_s > draw_worst) draw_worst = draw_s;
     if (dt >= 0.05f && slow_logged < 40) {
-        log_printf("perf: slow frame %.0f ms (draw %.1f ms, gpu wait %.1f ms)", dt * 1000.0f, draw_s * 1000.0, wait_s * 1000.0);
+        log_printf("perf: slow frame %.0f ms (update %.1f ms, draw %.1f ms, flip wait %.1f ms)", dt * 1000.0f, upd_s * 1000.0, draw_s * 1000.0, wait_s * 1000.0);
         slow_logged++;
     }
     if (acc >= 10.0f) {
-        log_printf("perf: %.1f fps average, worst frame %.0f ms; draw avg %.1f ms (worst %.1f), gpu wait avg %.1f ms",
-                   (float)frames / acc, worst * 1000.0f, draw_acc * 1000.0 / frames, draw_worst * 1000.0,
-                   wait_acc * 1000.0 / frames);
+        /* 1.6.8: CPU time = update + draw; the RSX draws the frame before
+         * meanwhile, and "flip wait" is what is left of the frame after both
+         * (near 0: the CPU is the limit; the RSX's own time isn't measured) */
+        log_printf("perf: %.1f fps average, worst frame %.0f ms; update avg %.1f ms, draw avg %.1f ms (worst %.1f), flip wait avg %.1f ms; vertices %u KB, commands %u KB, texture waits %u, RAM free %u KB",
+                   (float)frames / acc, worst * 1000.0f, upd_acc * 1000.0 / frames, draw_acc * 1000.0 / frames, draw_worst * 1000.0,
+                   wait_acc * 1000.0 / frames, g_r3_frame.vbytes_peak / 1024u, g_r3_frame.cmd_peak / 1024u, g_r3_frame.tex_waits, free_ram_kb());
+        memset(&g_r3_frame, 0, sizeof(g_r3_frame));
         acc = 0.0f; worst = 0.0f; frames = 0;
-        draw_acc = wait_acc = draw_worst = 0.0;
+        draw_acc = wait_acc = draw_worst = upd_acc = 0.0;
     }
 }
 
@@ -465,6 +459,33 @@ s32 __wrap_videoConfigure(s32 videoOut, videoConfiguration *config, void *option
     return __real_videoConfigure(videoOut, config, option, blocking);
 }
 
+/* 1.6.8: Tiny3D gives the RSX a 64 KB command buffer (rsxutil.c init_screen
+ * -> rsxtiny_Init -> gcmInitBody). A frame's commands are several times that,
+ * so the CPU could only ever be 64 KB ahead of the RSX: building frame N+1
+ * while the RSX draws frame N needs room for a whole frame. The I/O memory
+ * Tiny3D maps for it is twice the vertex buffer (16 MB); the command buffer
+ * takes 1 MB of it, as in the PSL1GHT samples (rsxInit, CB_SIZE 0x100000).
+ * The rest of that memory stays unused as before. */
+#define CMD_BUFFER_BYTES (1024u * 1024u)
+static u32 g_cmd_bytes;
+s32 __real_gcmInitBody(gcmContextData **ctx, const u32 cmdSize, const u32 ioSize, const void *ioAddress);
+s32 __wrap_gcmInitBody(gcmContextData **ctx, const u32 cmdSize, const u32 ioSize, const void *ioAddress)
+{
+    u32 n = cmdSize;
+    if (cmdSize < CMD_BUFFER_BYTES && ioSize >= 2u * CMD_BUFFER_BYTES) n = CMD_BUFFER_BYTES;
+    g_cmd_bytes = n;
+    ps3_render_cmd_ring(ioAddress, n);
+    return __real_gcmInitBody(ctx, n, ioSize, ioAddress);
+}
+
+/* 1.6.8: main memory left for the app (lv2 sys_memory_get_user_memory_size) */
+static unsigned free_ram_kb(void)
+{
+    struct { u32 total, avail; } mi = { 0, 0 };
+    lv2syscall1(352, (u64)(uintptr_t)&mi);
+    return (unsigned)(mi.avail / 1024u);
+}
+
 static void audio_out_stereo(void)
 {
     cfpAudioOutConfiguration c;
@@ -522,6 +543,8 @@ int main(int argc, const char *argv[])
     ps3_load_sounds();
     ps3_audio_start();
     boot_step("audio");
+    log_printf("render: RSX command buffer %u KB, %u KB of main memory free", (unsigned)(g_cmd_bytes / 1024u), free_ram_kb());
+    ps3_render_vertex_setup(VERTEX_BUFFER_BYTES);     /* 1.6.8: before the first frame */
     if (ps3_render_init(TEXTURE_POOL_BYTES) != 0) log_printf("render: texture pool allocation failed");
     if (ps3_render_init_covers() != 0) log_printf("render: cover texture allocation failed");
     boot_step("texture memory");
@@ -588,7 +611,7 @@ int main(int argc, const char *argv[])
 
     prev = now_seconds();
     while (!g_app.quit) {
-        double t = now_seconds(), tw0, tw1, td1;
+        double t = now_seconds(), tu1, tw0, tw1, td1;
         float dt = (float)(t - prev);
         uint32_t held;
         prev = t;
@@ -608,14 +631,17 @@ int main(int argc, const char *argv[])
         if (tiny3d_MenuActive()) held = 0;          /* XMB overlay open: ignore pads */
         if (g_sys_exit) app_request_exit(&g_app, "sysutil");
         app_update(&g_app, held, dt);
+        tu1 = now_seconds();
 
-        /* Tiny3D reuses ONE vertex buffer every frame and its Flip does not
-         * wait for the GPU (tiny3d_WaitRSX is only a comment in tiny3d.c and
-         * is not in the library). Without a wait we overwrite vertices the
-         * RSX is still drawing: flashes, torn/stretched triangles, ghosts. */
-        tw0 = now_seconds();
-        wait_gpu_frame_done();
-        dev_screenshot_poll();                      /* 1.5.1 */
+        /* Tiny3D writes every frame's vertices from the start of one buffer
+         * and its Flip does not wait for the GPU, so until 1.6.7 the loop
+         * waited here for the last frame to be drawn (else we overwrite
+         * vertices the RSX is still drawing: flashes, torn triangles). The
+         * RSX then sat idle while the CPU built the next frame. 1.6.8: each
+         * frame has its own half of the buffer (ps3_render_after_flip) and
+         * the CPU builds frame N+1 while the RSX draws frame N; tiny3d_Flip
+         * waits for frame N's flip before it sends N+1. */
+        if (!ps3_render_overlapped()) ps3_render_wait_frame_done();
         tw1 = now_seconds();
         tiny3d_Clear(0xff000000, TINY3D_CLEAR_ALL);
         /* discard only fully transparent pixels; blending does the rest */
@@ -626,9 +652,13 @@ int main(int argc, const char *argv[])
         tiny3d_Project2D();
         ps3_render_frame_begin();
         ui_draw(&g_app);
+        ps3_render_frame_end();
         td1 = now_seconds();
         tiny3d_Flip();
-        frame_stats(dt, td1 - tw1, tw1 - tw0);
+        ps3_render_after_flip();
+        tw0 = now_seconds();
+        dev_screenshot_poll();                      /* 1.5.1 */
+        frame_stats(dt, tu1 - t, td1 - tw1, (tw0 - td1) + (tw1 - tu1));
         if (g_boot_fd >= 0) {               /* 1.4.0: the trace ends a few seconds in */
             static int frames;
             if (++frames == 1) boot_step("first frame");

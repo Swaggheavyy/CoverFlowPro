@@ -5437,7 +5437,10 @@ static void draw_flow_rows(App *a, const UiMetrics *mm, float intro, float ia, f
          * of a frame's travel behind and ahead, so a TV doesn't show two
          * sharp rows a step apart (the eye sees one smooth smear) */
         float e = ease_in_out(v->flat), d = v->scroll.v * (1.0f / 60.0f) * e;
-        if (e > 0.02f && sf_absf(d) > 0.01f) {
+        /* 1.6.8: not in Tilted / Carousel: there the row never goes flat, and
+         * three copies of a wall-to-wall shelf cost three shelves a frame
+         * (All in One Flow: ~28 ms of CPU, 30 fps while gliding) */
+        if (e > 0.02f && sf_absf(d) > 0.01f && a->settings.flow_style < FLOW_STYLE_TILTED) {
             /* 1.0: three copies over the whole frame's travel (-1/3, 0, +1/3),
              * each weighing the same (1, then 1/2, then 1/3 over what's
              * there): the cases' thin plastic edges smear like the covers do

@@ -1041,6 +1041,7 @@ static void tap(uint32_t b) { app_update(&g_app, b, 1.0f / 60.0f); app_update(&g
 #include "test_165.h"
 #include "test_166.h"
 #include "test_167.h"
+#include "test_168.h"
 
 static void test_app(void)
 {
@@ -1498,6 +1499,7 @@ int main(void)
     test_165_pkgi();           /* 1.6.5 */
     test_166_own_mount();      /* 1.6.6 */
     test_167();                /* 1.6.7 */
+    test_168();                /* 1.6.8 */
     test_160_ambient();        /* 1.6.0: last (it loads test sounds as the XMB's) */
     test_160_settings();
     test_160_themes();

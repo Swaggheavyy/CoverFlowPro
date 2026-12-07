@@ -35,6 +35,8 @@ Show off your setup, share ideas or get help in the
   the RUS MOD or another fork) and opens it.
 - **Built for big libraries:** only the covers near you are loaded, so 1,000 games
   scroll as smoothly as 10.
+- **60 fps on a real PS3:** even All in One Flow with wall-to-wall Tilted shelves on the
+  animated Stage background.
 
 ![Screenshots from a PS3](docs/gallery.jpg)
 
@@ -118,6 +120,15 @@ To give one game a different cover, put a picture next to the game with the same
 - **Finer details:** cases shaded the same all round, and tabs and labels that stay
   clear on bright backgrounds.
 - **1.6.5:** a smaller package.
+
+## What's new in 1.6.8
+
+- **60 fps, even in the busiest views:** the PS3's processor now builds the next
+  picture while its graphics chip draws the current one (they used to take turns).
+  All in One Flow with wall-to-wall Tilted shelves on the Stage background went from
+  45-48 fps to 60, with the Settings drawer open too.
+- **Smooth fast glides in Tilted and Carousel:** gliding with the stick draws the shelf
+  once instead of three times.
 
 ## What's new in 1.6.7
 

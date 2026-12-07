@@ -22,9 +22,21 @@
 int  ps3_render_init(u32 pool_bytes);
 int  ps3_render_init_covers(void);   /* cover slot textures; -1 = placeholders only */
 void ps3_render_frame_begin(void);   /* call after tiny3d_Clear */
+/* 1.6.8: CPU/RSX overlap (render_tiny3d.c): set-up after tiny3d_Init with the
+ * buffer size given to it; frame_end before tiny3d_Flip; after_flip after it */
+void ps3_render_vertex_setup(u32 total_bytes);
+int  ps3_render_overlapped(void);
+void ps3_render_wait_frame_done(void);            /* the last flip has happened (100 ms at most) */
+void ps3_render_cmd_ring(const void *base, u32 size);   /* main.c's gcmInitBody wrapper: for the log */
+void ps3_render_frame_end(void);
+void ps3_render_after_flip(void);
 /* per-frame counters (what a frame sends to the RSX) */
 typedef struct { unsigned batches, tex_binds, shader_switches, vertices; } R3Stats;
 extern R3Stats g_r3_stats;
+/* 1.6.8: since the last perf line: the most vertex bytes one frame used, and
+ * how often a texture rewrite waited for the RSX */
+typedef struct { unsigned vbytes_peak, cmd_peak, tex_waits; } R3Frame;
+extern R3Frame g_r3_frame;
 
 /* ps3_pad.c: abstract SFB_* mask from all connected pads */
 void     ps3_pad_init(void);

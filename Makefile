@@ -32,7 +32,11 @@ SCETOOL_FLAGS +=
 #---------------------------------------------------------------------------------
 # libraries: same set as the Tiny3D sprites2D sample, plus libsysfs for
 # sysFsOpendir/Readdir/Stat (Apollo Save Tool links it the same way).
-LIBS := -ltiny3d -lrsx -lsimdmath -lgcm_sys -lio -lsysutil -laudio -lnet -lrt -lsysfs -llv2 -lpngdec -ljpgdec -lsysmodule -lm
+# 1.6.8: tiny3d_cfp = the installed libtiny3d.a with its vertex-buffer position
+# made visible (objcopy --globalize-symbol, code unchanged), so the app can
+# give each frame its own half of the buffer: render_tiny3d.c, ps3_render_after_flip.
+T3D_GLOBALS := pos_rsx_vertex off_start_vertex size_rsx_vertex
+LIBS := -ltiny3d_cfp -lrsx -lsimdmath -lgcm_sys -lio -lsysutil -laudio -lnet -lrt -lsysfs -llv2 -lpngdec -ljpgdec -lsysmodule -lm
 
 CFLAGS   = -O2 -Wall -std=gnu99 -mcpu=cell $(MACHDEP) $(INCLUDE)
 
@@ -44,7 +48,7 @@ LIBS     := -lsfmbedtls $(LIBS)
 CFLAGS   += -DSF_HAVE_TLS -DMBEDTLS_CONFIG_FILE='"sf_mbedtls_config.h"'
 endif
 CXXFLAGS = $(CFLAGS)
-LDFLAGS  = $(MACHDEP) -Wl,-Map,$(notdir $@).map -Wl,--wrap=videoConfigure   # 1.6.2: main.c __wrap_videoConfigure
+LDFLAGS  = $(MACHDEP) -Wl,-Map,$(notdir $@).map -Wl,--wrap=videoConfigure -Wl,--wrap=gcmInitBody   # 1.6.2 / 1.6.8: main.c __wrap_*
 
 LIBDIRS :=
 
@@ -79,7 +83,7 @@ export INCLUDE := $(foreach dir,$(INCLUDES), -I$(CURDIR)/$(dir)) \
                   $(LIBPSL1GHT_INC) \
                   -I$(CURDIR)/$(BUILD) -I$(PORTLIBS)/include
 
-export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib) \
+export LIBPATHS := -L$(BUILDDIR) $(foreach dir,$(LIBDIRS),-L$(dir)/lib) \
                    $(LIBPSL1GHT_LIB) -L$(PORTLIBS)/lib
 
 .PHONY: $(BUILD) clean pkg run
@@ -103,7 +107,11 @@ else
 DEPENDS := $(OFILES:.o=.d)
 
 $(OUTPUT).self: $(OUTPUT).elf
-$(OUTPUT).elf: $(OFILES)
+$(OUTPUT).elf: $(OFILES) | libtiny3d_cfp.a
+
+libtiny3d_cfp.a: $(PORTLIBS)/lib/libtiny3d.a
+	@echo $(notdir $@)
+	@$(OBJCOPY) $(foreach s,$(T3D_GLOBALS),--globalize-symbol=$(s)) $< $@
 
 -include $(DEPENDS)
 
