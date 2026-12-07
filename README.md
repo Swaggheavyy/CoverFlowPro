@@ -2,11 +2,13 @@
 
 **Your PS1, PS2 and PS3 games on a 3D shelf of real covers and cases, right on your PS3.**
 
-### [⬇ Download Cover Flow Pro](../../releases/latest) &nbsp;·&nbsp; [☕ Support me on Ko-fi](https://ko-fi.com/swaggheavyy)
+### [⬇ Download Cover Flow Pro](../../releases/latest) &nbsp;·&nbsp; [☕ Support me on Ko-fi](https://ko-fi.com/swaggheavyy) &nbsp;·&nbsp; [💬 Join the Discord](https://discord.gg/55SW5jUHv7)
 
 Cover Flow Pro will always be free. If you enjoy it, feel free to support me on
 [Ko-fi](https://ko-fi.com/swaggheavyy). Made by **SwaggHeavyy**.
 Got a PSP too? Try [Cover Flow PSP](https://github.com/Swaggheavyy/CoverFlowPSP).
+Show off your setup, share ideas or get help in the
+[Swagg Hub Discord](https://discord.gg/55SW5jUHv7).
 
 ![Cover Flow Pro on a PS3](docs/screenshot.jpg)
 
@@ -109,7 +111,8 @@ To give one game a different cover, put a picture next to the game with the same
 ## What's next
 
 - Each game's release year in its info line.
-- Ideas and bug reports are welcome: [open an issue](../../issues).
+- Ideas and bug reports are welcome: [open an issue](../../issues) or post in
+  [the Discord](https://discord.gg/55SW5jUHv7).
 
 ## If something isn't right
 
