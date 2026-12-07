@@ -35,7 +35,9 @@ typedef enum {
 } SoundId;
 
 /* 1.6.0: the styles (settings.sfx_style) */
-enum { SFX_STYLE_XMB = 0, SFX_STYLE_ALIEN, SFX_STYLE_IMPERIAL, SFX_STYLE_CODE, SFX_STYLE_AERO, SFX_STYLE_COUNT };
+enum { SFX_STYLE_XMB = 0, SFX_STYLE_ALIEN, SFX_STYLE_IMPERIAL, SFX_STYLE_CODE, SFX_STYLE_AERO,
+       SFX_STYLE_MATRIX, SFX_STYLE_Y2K, SFX_STYLE_MILLENNIUM,   /* 1.6.7 */
+       SFX_STYLE_COUNT };
 const char *sound_style_name(int style);
 
 /* File names users can drop in the sounds folder (e.g. "move.wav"). */

@@ -27,6 +27,7 @@
 #include "log.h"
 #include "sound.h"
 #include "ps3_platform.h"
+#include "ps3_cobra.h"
 #include "ui.h"
 
 #define VERTEX_BUFFER_BYTES (4u * 1024u * 1024u)
@@ -205,6 +206,13 @@ static void log_thread_stop(void)
 static int power_off_via_webman(void)
 {
     return ps3_webman_get("/shutdown.ps3");
+}
+
+/* 1.6.6: a game mounted by Cover Flow Pro itself (ps3_cobra.c) */
+static int own_mount(int plat, const char *path)
+{
+    if (plat != PLAT_PS3) return -1;
+    return ps3_cobra_mount_ps3_iso(path);
 }
 
 /* Launch: webMAN mounts and starts the game once Cover Flow Pro is back at the XMB */
@@ -500,6 +508,11 @@ int main(int argc, const char *argv[])
     if (log_open(SF_LOG_PATH) == 0) log_printf("==== %s %s starting ====", APP_NAME, APP_VERSION);
     if (g_boot_prev[0]) log_printf("boot: the last start stopped after \"%s\" (kept in boot_fail.txt)", g_boot_prev);
     audio_out_log();
+    {   /* 1.6.6: can games be mounted without webMAN? */
+        unsigned cv = 0;
+        if (ps3_cobra_version(&cv) == 0) log_printf("cobra: the Cobra API answers (version %x.%02x): games can be mounted without webMAN", cv >> 8, cv & 0xFFu);
+        else log_printf("cobra: the Cobra API doesn't answer: games need webMAN MOD");
+    }
     log_thread_start();
     atexit(on_exit_handler);   /* registered after tiny3d_Init: runs before tiny3d_Exit */
     boot_step("log");
@@ -525,6 +538,7 @@ int main(int argc, const char *argv[])
     host.own_sfo_path = "/dev_hdd0/game/" SF_APPID "/PARAM.SFO";
     host.power_off = power_off_via_webman;
     host.launch = launch_via_webman;
+    host.own_mount = own_mount;                  /* 1.6.6 */
     host.read_wm_config = read_wm_config;
     host.read_at = ps3_read_at;
     host.ntfs_refresh = ntfs_refresh;

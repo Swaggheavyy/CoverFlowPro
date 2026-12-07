@@ -129,7 +129,7 @@ static void test_160_sounds(void)
         sound_play(SND_CONFIRM);
         pk = 0.0f;
         for (i = 0; i < 24; i++) { float p = mix_peak(4096); if (p > pk) pk = p; }
-        CHECK(pk > 0.30f && pk < 0.36f);
+        CHECK(pk > 0.18f && pk < 0.26f);                           /* 1.6.7: confirm softer */
         sound_play(SND_CHANGE);                                    /* (an earlier test made move a WAV of its own) */
         pk = 0.0f;
         for (i = 0; i < 24; i++) { float p = mix_peak(4096); if (p > pk) pk = p; }
@@ -196,7 +196,7 @@ static void test_160_sounds(void)
     CHECK_NEAR(mix_peak(256), 0.24, 0.002);
     sound_set_volume(0.5f);
     sound_play(SND_CONFIRM);
-    CHECK_NEAR(mix_peak(256), 0.17, 0.002);
+    CHECK_NEAR(mix_peak(256), 0.11, 0.002);                          /* 1.6.7: confirm 0.22 (was 0.34) */
     sound_set_volume(0.8f);
 }
 
@@ -214,7 +214,7 @@ static void test_160_settings(void)
     CHECK(s.sfx_style == SFX_STYLE_CODE && s.music_src == MUSIC_SRC_MINE && s.theme == THEME_AERO);
     settings_parse_line(&s, "sfx_style=9");                       /* out of range: the nearest */
     settings_parse_line(&s, "theme=-1");
-    CHECK(s.sfx_style == SFX_STYLE_AERO && s.theme == THEME_OFF);
+    CHECK(s.sfx_style == SFX_STYLE_COUNT - 1 && s.theme == THEME_OFF);   /* 1.6.7: Millennium is last */
     settings_parse_line(&s, "sfx_style=loud");                    /* not a number: the default */
     CHECK(s.sfx_style == SFX_STYLE_XMB);
     s.sfx_style = SFX_STYLE_AERO; s.music_src = MUSIC_SRC_BUILTIN; s.theme = THEME_Y2K;
@@ -282,10 +282,10 @@ static void test_160_themes(void)
     CHECK(flow_goto(ROW_F_THEME));
     tap(SFB_RIGHT);
     CHECK(g_app.settings.theme == THEME_Y2K);
-    CHECK(g_app.settings.ui_color == UI_COLOR_PINK && g_app.settings.sfx_style == SFX_STYLE_CODE);
+    CHECK(g_app.settings.ui_color == UI_COLOR_PINK && g_app.settings.sfx_style == SFX_STYLE_Y2K);   /* 1.6.7: its own style */
     CHECK(strstr(g_app.toast, "Y2K") != NULL);
     run_frames(0, 0.05f);
-    CHECK(sound_style() == SFX_STYLE_CODE);
+    CHECK(sound_style() == SFX_STYLE_Y2K);
     for (i = 0; i < 4; i++) ui_draw(&g_app);
     run_frames(0, 0.4f);
     CHECK(g_app.settings.background == BG_CUSTOM && strcmp(g_app.settings.bg_image, "Y2K - Liquid Chrome.jpg") == 0);
@@ -307,7 +307,7 @@ static void test_160_themes(void)
      * changed row by row) */
     tap(SFB_LEFT);
     tap(SFB_LEFT);
-    CHECK(g_app.settings.theme == THEME_OFF && g_app.settings.ui_color == UI_COLOR_PINK && g_app.settings.sfx_style == SFX_STYLE_CODE);
+    CHECK(g_app.settings.theme == THEME_OFF && g_app.settings.ui_color == UI_COLOR_PINK && g_app.settings.sfx_style == SFX_STYLE_Y2K);
     /* Music: My Music only, then the built-in stations only */
     CHECK(flow_goto(ROW_F_MUSIC_SRC));
     tap(SFB_LEFT);
@@ -323,7 +323,7 @@ static void test_160_themes(void)
     CHECK(flow_goto(ROW_F_SFX_STYLE));
     tap(SFB_LEFT);
     run_frames(0, 0.05f);
-    CHECK(g_app.settings.sfx_style == SFX_STYLE_IMPERIAL && sound_style() == SFX_STYLE_IMPERIAL);
+    CHECK(g_app.settings.sfx_style == SFX_STYLE_MATRIX && sound_style() == SFX_STYLE_MATRIX);   /* 1.6.7: left of Y2K */
     tap(SFB_CIRCLE); tap(SFB_CIRCLE);
     run_frames(0, 0.5f);
     g_app.settings.ui_color = UI_COLOR_BLUE;

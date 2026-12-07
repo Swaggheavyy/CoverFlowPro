@@ -507,7 +507,7 @@ static void test_menu(void)
     {   /* every setting is in exactly one group */
         static const RowKind all[] = { ROW_F_AUTOPLAY, ROW_F_OFFLINE, ROW_F_SFX, ROW_F_VOLUME, ROW_F_SHUFFLE, ROW_F_BACKGROUND,
             ROW_F_UI_COLOR, ROW_F_INFO, ROW_F_CASES, ROW_F_REFLECT, ROW_F_SLEEP, ROW_F_XMB_TOP,   /* 1.3.0: no Download Missing Covers */
-            ROW_F_RESCAN, ROW_F_HIDE_UI, ROW_F_STORAGE, ROW_F_CASE_LIGHT, ROW_F_SHOW_HIDDEN, ROW_F_CONSOLES,   /* 0.8.7: two more; 0.9.8: Case Lighting */
+            ROW_F_RESCAN, ROW_F_LAUNCHER, ROW_F_HIDE_UI, ROW_F_STORAGE, ROW_F_CASE_LIGHT, ROW_F_SHOW_HIDDEN, ROW_F_CONSOLES,   /* 0.8.7: two more; 0.9.8: Case Lighting */
             ROW_F_CONTROLS, ROW_F_FILES, ROW_F_FLOW_STYLE,                                                     /* 1.4.0; 1.4.2 */
             ROW_F_THEME, ROW_F_SFX_STYLE, ROW_F_MUSIC_SRC };                                                   /* 1.6.0 */
         RowKind gr[16];
@@ -1038,6 +1038,9 @@ static void tap(uint32_t b) { app_update(&g_app, b, 1.0f / 60.0f); app_update(&g
 #include "test_152.h"
 #include "test_154.h"
 #include "test_160.h"
+#include "test_165.h"
+#include "test_166.h"
+#include "test_167.h"
 
 static void test_app(void)
 {
@@ -1492,6 +1495,9 @@ int main(void)
     test_110();
     test_112();
     test_120();
+    test_165_pkgi();           /* 1.6.5 */
+    test_166_own_mount();      /* 1.6.6 */
+    test_167();                /* 1.6.7 */
     test_160_ambient();        /* 1.6.0: last (it loads test sounds as the XMB's) */
     test_160_settings();
     test_160_themes();

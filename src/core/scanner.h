@@ -48,6 +48,10 @@ enum { SRC_HDD_ISO_DIR = 0, SRC_HDD_GAME_FOLDERS = 1, SRC_NTFS_INDEX = 2,
  * homebrew: a title ID that isn't 4 letters + 5 digits, Cover Flow Pro itself,
  * B... IDs from 80000 up, which homebrew uses). title / id are filled. */
 int scanner_installed_kind(const unsigned char *sfo, size_t len, char *title, size_t tcap, char *id, size_t icap);
+/* 1.6.5: 1 if this PARAM.SFO is a PKGi app (any fork: "PKGi" in its name or
+ * title ID, any case; not game data or Cover Flow Pro itself), with its
+ * title ID, name (one line) and version ("01.30" -> "1.30") */
+int scanner_pkgi_kind(const unsigned char *sfo, size_t len, char *id, size_t icap, char *title, size_t tcap, char *ver, size_t vcap);
 
 #define NTFS_INDEX_DIR   "/dev_hdd0/tmp/wmtmp"
 #define NTFS_SECTOR      512u
@@ -57,6 +61,9 @@ typedef struct {
     const char *path;
     int kind;
 } ScanRoot;
+
+#define SCAN_PKGI_MAX 6
+typedef struct { char id[16], title[64], ver[16]; } ScanPkgi;
 
 typedef struct {
     const ScanRoot *roots;
@@ -72,6 +79,10 @@ typedef struct {
     void *rd_ctx;
     int dirs_listed, errors, skipped_long;
     int done;
+    /* 1.6.5: the PKGi apps found in /dev_hdd0/game (any fork: its name or
+     * title ID says PKGi), in the order the folders were listed */
+    ScanPkgi pkgi[SCAN_PKGI_MAX];
+    int npkgi;
 } Scanner;
 
 /* Default /dev_hdd0 roots. */

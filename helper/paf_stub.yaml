@@ -1,0 +1,16 @@
+# The two XMB (VSH) functions the helper imports from the "paf" library,
+# by NID, as webMAN MOD declares them (vsh/paf.h):
+#   paf_F21655F3  paf::View::Find(char const*)          (_ZN3paf4View4FindEPKc)
+#   paf_23AFB290  paf::View::GetInterface(int) const     (plugin->GetInterface)
+# nidgen archive turns this into libpaf_stub.a (helper/build_helper.sh).
+library: paf
+module: paf
+archive_name: paf
+version: 1
+exports:
+  - name: paf_F21655F3
+    nid: '0xF21655F3'
+    signature: 'uint32_t paf_F21655F3(const char *plugin_name);  /* View_Find: a loaded plugin, 0 if none */'
+  - name: paf_23AFB290
+    nid: '0x23AFB290'
+    signature: 'uint32_t *paf_23AFB290(uint32_t plugin, uint32_t id);  /* plugin_GetInterface */'

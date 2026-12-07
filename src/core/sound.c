@@ -30,7 +30,7 @@ static uint32_t g_play_count[SND_COUNT];
 static const char *const k_names[SND_COUNT] = {
     "move.wav", "tab.wav", "open.wav", "close.wav", "change.wav", "confirm.wav"
 };
-static const char *const k_style_names[SFX_STYLE_COUNT] = { "XMB", "Alien", "Imperial", "Code", "Aero" };
+static const char *const k_style_names[SFX_STYLE_COUNT] = { "XMB", "Alien", "Imperial", "Code", "Aero", "Matrix", "Y2K", "Millennium" };
 
 const char *sound_file_name(SoundId id) { return (id >= 0 && id < SND_COUNT) ? k_names[id] : ""; }
 const char *sound_style_name(int s) { return (s >= 0 && s < SFX_STYLE_COUNT) ? k_style_names[s] : k_style_names[0]; }
@@ -39,15 +39,15 @@ const char *sound_style_name(int s) { return (s >= 0 && s < SFX_STYLE_COUNT) ? k
 
 extern const short *const g_sound_builtin[SND_COUNT];
 extern const int g_sound_builtin_len[SND_COUNT];
-extern const short *const g_sfx_style[4][SND_COUNT];
-extern const int g_sfx_style_len[4][SND_COUNT];
+extern const short *const g_sfx_style[SFX_STYLE_COUNT - 1][SND_COUNT];   /* 1.6.7: sized by the enum (was [4]) */
+extern const int g_sfx_style_len[SFX_STYLE_COUNT - 1][SND_COUNT];
 extern const short g_intro_sound[];
 extern const int g_intro_sound_len;
 #define SND_INTRO_REQ SND_COUNT          /* a play request for the start-up sound */
 
 /* each sound's loudest point once mixed, the same in every style (the
  * synthesized ones are made to these: tools/gen_sfx_styles.py) */
-static const float k_peak[SND_COUNT] = { 0.22f, 0.30f, 0.32f, 0.30f, 0.24f, 0.34f };
+static const float k_peak[SND_COUNT] = { 0.22f, 0.30f, 0.32f, 0.30f, 0.24f, 0.22f };   /* 1.6.7: confirm softer (was 0.34) */
 
 /* the gain that brings a sound's loudest sample to k_peak (at most +24 dB:
  * a near-silent clip isn't blown up into noise) */

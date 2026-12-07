@@ -10,6 +10,15 @@ close, change, confirm), all original:
   Code      digital rain: bit-crushed chirps, data bursts, an "access
             granted" chime
   Aero      glass and water: tinks, drops, bubbly chimes (Frutiger Aero)
+  Matrix    (1.6.7) falling green code: digital drops, glitches, a low
+            minor pulse
+  Y2K       (1.6.7) the early web in chrome: bubbles, sparkles, a chorused
+            major arpeggio
+  Millennium (1.6.7) early-2000s console menus: FM marimba and electric
+            piano
+
+1.6.7: every confirm (select) is a short, soft tick in its style's own
+voice; they were up to 1.3 s of arpeggio and reverb, too much for a press.
 
 (The XMB style isn't made here: Cover Flow Pro reads the console's own XMB
 sounds from its system files at start-up: sound_load_xmb, sound.c.)
@@ -188,12 +197,9 @@ def alien():
     parts = [(i * 0.06, fm(mtof(m), 1.41, 1.0, 0.45, 0.08) * env(0.45, 0.002, 0.13) * 0.8) for i, m in enumerate(notes)]
     parts.append((0.10, osc(glide(420, 140, 0.35), 0.35) * env(0.35, 0.01, 0.12) * 0.5))
     s["close"] = reverb(place(0.7, parts), 0.5, 0.3)
-    d = 0.9
-    t = t_of(d)
-    vib = 1 + (0.02 + 0.06 * t / d) * np.sin(2 * np.pi * (6 + 8 * t / d) * t)
-    sweep = osc(glide(220, 1800, d) * vib, d) * np.minimum(t / 0.25, 1) * np.exp(-np.maximum(t - 0.45, 0) / 0.15)
-    shimmer = sum(osc(mtof(m), d) * env(d, 0.25, 0.2, 0.2) * 0.12 for m in (91, 95, 98))
-    s["confirm"] = reverb(sweep * 0.55 + shimmer, 0.8, 0.35)
+    a = osc(1320, 0.04) * env(0.04, 0.001, 0.014)
+    b = osc(1980, 0.05) * env(0.05, 0.001, 0.018)
+    s["confirm"] = reverb(place(0.12, [(0, a * 0.7), (0.035, b * 0.55)]), 0.25, 0.15)
     return s
 
 
@@ -222,13 +228,9 @@ def imperial():
     slam = osc(glide(110, 45, 0.25), 0.25) * env(0.25, 0.0008, 0.07) * 1.1
     metal = sum(osc(f, 0.5) * env(0.5, 0.001, 0.12) * a for f, a in ((330, 0.18), (512, 0.12), (791, 0.08), (1220, 0.05)))
     s["close"] = reverb(place(d, [(0, hiss), (0.1, slam), (0.1, metal)]), 0.6, 0.3)
-    d = 1.1
-    t = t_of(d)
-    chord = sum(osc(mtof(m), d, "saw") * a for m, a in ((33, 0.5), (40, 0.4), (48, 0.3), (52, 0.2)))   # A1 E2 C3 E3: minor
-    cut = 200 + 1600 * np.minimum(t / 0.7, 1) ** 2
-    swell = bandpass(chord, cut, 1.2) * np.minimum(t / 0.5, 1) * np.exp(-np.maximum(t - 0.7, 0) / 0.15)
-    sub = osc(55, d) * np.minimum(t / 0.3, 1) * np.exp(-np.maximum(t - 0.7, 0) / 0.15) * 0.6
-    s["confirm"] = reverb(swell * 1.2 + sub, 0.9, 0.3)
+    click = bandpass(noise(0.03), 1800, 4) * env(0.03, 0.0005, 0.006) * 1.2
+    beep = lp(osc(523, 0.07, "square"), 1500) * env(0.07, 0.002, 0.025) * 0.4
+    s["confirm"] = place(0.1, [(0, click * 0.6), (0.012, beep)])
     return s
 
 
@@ -255,11 +257,9 @@ def code():
         f = 3000 * 2 ** (-i / 3.5 + rng.uniform(-0.2, 0.2))
         parts.append((i * 0.025, crush(osc(f, 0.022, "square") * env(0.022, 0.0005, 0.01), 3, 2 + i) * 0.4))
     s["close"] = place(0.3, parts)
-    d = 0.9
-    a = crush(osc(mtof(88), 0.18, "square") * env(0.18, 0.002, 0.07), 4, 2) * 0.35
-    b = crush(osc(mtof(95), 0.35, "square") * env(0.35, 0.002, 0.12), 4, 2) * 0.35
-    base = osc(110, 0.6) * env(0.6, 0.01, 0.2) * 0.35
-    s["confirm"] = reverb(lp(place(d, [(0, a), (0.13, b), (0, base)]), 6000, 1), 0.5, 0.25)
+    blip = lp(crush(osc(1568, 0.05, "square") * env(0.05, 0.001, 0.015), 4, 2), 3000) * 0.5
+    tick = hp(noise(0.01), 2500) * env(0.01, 0.0003, 0.003) * 0.4
+    s["confirm"] = place(0.07, [(0, tick), (0.004, blip)])
     return s
 
 
@@ -280,18 +280,89 @@ def aero():
     s["open"] = reverb(place(1.0, parts), 0.9, 0.4)
     parts = [(0, bell(mtof(91), 0.8, 0.3) * 0.5), (0.09, bell(mtof(84), 0.8, 0.35) * 0.5)]
     s["close"] = reverb(place(0.8, parts), 0.7, 0.35)
-    notes = [76, 83, 88, 92, 95, 100]  # Emaj9 up
-    parts = [(i * 0.03, bell(mtof(m), 1.3, 0.45) * 0.4) for i, m in enumerate(notes)]
-    d = 1.3
+    s["confirm"] = reverb(bell(mtof(96), 0.35, 0.12, ((1, 1.0), (2.76, 0.25), (5.4, 0.08))) * 0.6, 0.35, 0.2)
+    return s
+
+
+# ---------------------------------------------------------------- Matrix (1.6.7)
+def matrix():
+    s = {}
+
+    def drip(f, d=0.05):
+        """a digital drop: a quick fall in pitch"""
+        return osc(glide(f, f * 0.62, d), d) * env(d, 0.0008, d * 0.28)
+
+    s["move"] = crush(drip(2400, 0.045), 5, 2) * 0.7
+    s["change"] = place(0.09, [(0, crush(drip(2000, 0.04), 5, 2) * 0.6), (0.035, crush(drip(2800, 0.04), 5, 2) * 0.5)])
+    parts = [(i * 0.022, crush(drip(3200 * 2 ** (-i / 6 + rng.uniform(-0.15, 0.15)), 0.035), 4, 2) * 0.45) for i in range(6)]
+    parts.append((0, bandpass(noise(0.18), 6000, 2) * env(0.18, 0.01, 0.05) * 0.12))
+    s["tab"] = place(0.2, parts)
+    parts = [(i * 0.028, crush(drip(2600 * 2 ** rng.uniform(-0.5, 0.4), 0.05), 4, 2) * 0.4) for i in range(12)]
+    d = 0.7
     t = t_of(d)
-    glints = sum(osc(mtof(m), d) * np.exp(-((t - 0.25 - 0.05 * i) / 0.06) ** 2) * 0.12 for i, m in enumerate((103, 107, 110)))
-    s["confirm"] = reverb(place(d, parts) + glints, 1.0, 0.45)
+    pad = lp(osc(mtof(45), d, "saw") + osc(mtof(52), d, "saw") * 0.6, 900) * np.minimum(t / 0.15, 1) * np.exp(-np.maximum(t - 0.35, 0) / 0.12) * 0.35
+    parts.append((0.05, pad))
+    s["open"] = reverb(place(0.8, parts), 0.5, 0.25)
+    parts = [(i * 0.03, crush(drip(1200 * 2 ** (i / 5.0), 0.04), 4, 3) * 0.4) for i in range(6)]
+    parts.append((0.18, crush(noise(0.05), 3, 6) * env(0.05, 0.001, 0.015) * 0.3))
+    s["close"] = place(0.3, parts)
+    k = crush(hp(noise(0.01), 3000) * env(0.01, 0.0003, 0.003), 4, 2)
+    s["confirm"] = place(0.08, [(0, k * 0.5), (0.008, drip(1760, 0.05) * 0.5)])
+    return s
+
+
+# ---------------------------------------------------------------- Y2K (1.6.7)
+def y2k():
+    s = {}
+
+    def bubble(f0, f1, d):
+        t = t_of(d)
+        return osc(glide(f0, f1, d) * (1 + 0.01 * np.sin(2 * np.pi * 30 * t)), d) * env(d, 0.003, d * 0.35)
+
+    def chorus(f, d, tau):
+        return (osc(f, d, "tri") + osc(f * 1.006, d, "tri") * 0.7 + osc(f * 0.994, d, "tri") * 0.7) * env(d, 0.004, tau) / 2.4
+
+    s["move"] = bubble(900, 1500, 0.06) * 0.8
+    ping = osc(2637, 0.05) * env(0.05, 0.001, 0.015) * 0.6 + osc(3951, 0.05) * env(0.05, 0.001, 0.01) * 0.3
+    s["change"] = place(0.1, [(0, ping), (0.04, osc(3520, 0.05) * env(0.05, 0.001, 0.015) * 0.5)])
+    d = 0.3
+    sweep = bandpass(noise(d), glide(800, 7000, d), 3) * env(d, 0.06, 0.06, 0.08) * 0.6
+    s["tab"] = reverb(place(0.35, [(0, sweep), (0.2, osc(2637, 0.12) * env(0.12, 0.001, 0.04) * 0.5)]), 0.3, 0.2)
+    parts = [(i * 0.05, chorus(mtof(m), 0.5, 0.15) * 0.6) for i, m in enumerate((72, 76, 79, 84, 88))]   # C major up
+    parts.append((0.25, bubble(1200, 2400, 0.08) * 0.4))
+    s["open"] = reverb(place(0.8, parts), 0.6, 0.3)
+    parts = [(i * 0.055, chorus(mtof(m), 0.4, 0.12) * 0.6) for i, m in enumerate((84, 79, 72))]
+    s["close"] = reverb(place(0.6, parts), 0.5, 0.25)
+    s["confirm"] = bubble(700, 1400, 0.07) * 0.7       # a soft pop
+    return s
+
+
+# ---------------------------------------------------------------- Millennium (1.6.7)
+def millennium():
+    s = {}
+
+    def marimba(f, d=0.35, tau=0.09):
+        return fm(f, 4.0, 2.2, d, 0.02) * env(d, 0.001, tau)
+
+    def epiano(f, d=0.8, tau=0.3):
+        return fm(f, 1.0, 1.6, d, 0.25) * env(d, 0.004, tau)
+
+    s["move"] = marimba(mtof(88), 0.12, 0.035) * 0.8
+    s["change"] = place(0.16, [(0, marimba(mtof(84), 0.12, 0.035) * 0.7), (0.06, marimba(mtof(91), 0.12, 0.035) * 0.6)])
+    d = 0.28
+    swish = bandpass(noise(d), glide(400, 3000, d), 2) * env(d, 0.05, 0.05, 0.05) * 0.3
+    s["tab"] = place(0.3, [(0, swish), (0.12, marimba(mtof(88), 0.15, 0.05) * 0.5)])
+    parts = [(i * 0.035, epiano(mtof(m + 12), 0.9, 0.35) * 0.4) for i, m in enumerate((60, 64, 67, 71))]   # Cmaj7, rolled
+    s["open"] = reverb(place(1.0, parts), 0.7, 0.3)
+    s["close"] = reverb(place(0.45, [(0, marimba(mtof(91), 0.3, 0.08) * 0.6), (0.08, marimba(mtof(84), 0.3, 0.1) * 0.6)]), 0.4, 0.2)
+    s["confirm"] = reverb(marimba(mtof(84), 0.25, 0.06) * 0.7, 0.3, 0.15)
     return s
 
 
 # per sound: the peak it's set to (the frequent ones softer)
-PEAK = {"move": 0.22, "change": 0.24, "tab": 0.30, "open": 0.32, "close": 0.30, "confirm": 0.34}
-STYLES = [("alien", alien), ("imperial", imperial), ("code", code), ("aero", aero)]
+PEAK = {"move": 0.22, "change": 0.24, "tab": 0.30, "open": 0.32, "close": 0.30, "confirm": 0.22}   # 1.6.7: confirm softer
+STYLES = [("alien", alien), ("imperial", imperial), ("code", code), ("aero", aero),
+          ("matrix", matrix), ("y2k", y2k), ("millennium", millennium)]   # 1.6.7: SFX_STYLE_* order
 
 
 def finish(x, name):

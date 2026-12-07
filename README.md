@@ -20,12 +20,19 @@ Show off your setup, share ideas or get help in the
   size, with the game's printed spine. Your webMAN / multiMAN cover packs work as they
   are, and **Download Missing Covers** fetches the rest.
 - **Pick a game, press ✕, play:** Cover Flow Pro hands the game to webMAN MOD, with
-  Auto-Play, emulator, offline mode and PS2 config settings for each game.
+  Auto-Play, emulator, offline mode and PS2 config settings for each game. No webMAN?
+  PS3 ISOs still start: Cover Flow Pro mounts them itself, through HEN's own disc-image
+  support, and the game waits in the XMB's disc slot.
 - **Make it yours:** Tilted, Carousel and three more ways to stand the cases; seven
   animated backgrounds, eight theme wallpapers or your own pictures; twelve UI colours;
   case lighting and reflections; the Y2K and Frutiger Aero themes.
-- **Sound and music:** the XMB's own sounds or four other sound styles, six built-in
-  ambient music stations, and your own MP3s.
+- **Sound and music:** the XMB's own sounds or seven other sound styles (Alien, Imperial,
+  Code, Aero, Matrix, Y2K, Millennium), six built-in ambient music stations, and your own
+  MP3s.
+- **Every setting explained:** stay on a setting for a few seconds and a tooltip says
+  what it does.
+- **PKGi built in:** the PKGi tab finds whichever PKGi you have installed (the original,
+  the RUS MOD or another fork) and opens it.
 - **Built for big libraries:** only the covers near you are loaded, so 1,000 games
   scroll as smoothly as 10.
 
@@ -34,7 +41,10 @@ Show off your setup, share ideas or get help in the
 ## What you need
 
 - A PS3 with **CFW or HEN** (HEN enabled before you install or start it).
-- **webMAN MOD**, installed and running. It mounts and starts every game.
+- **webMAN MOD**, installed and running, is recommended: Cover Flow Pro uses its tools
+  when it's there. Without it, PS3 ISOs on the internal drive or a USB drive still
+  start (Cover Flow Pro mounts them and you press ✕ on the disc in the XMB); PS1
+  images, game folders, NTFS drives, PSN games and Classics need webMAN for now.
 
 ## Install
 
@@ -74,9 +84,10 @@ Installed PKG games (PS3 games, PS1 Classics and PS2 Classics) are listed by the
 
 - **Game Settings (■):** Start Game, About This Game, Favorite, Category, Auto-Play,
   Emulator, Offline Mode, PS2 Config, Hide Game.
-- **Settings (▲):** Game Library (one tab per console or All in One Flow, Download
-  Missing Covers, Rescan Library…), Flow Settings (Theme, Background, UI Color, Game
-  Cases, Case Lighting, Reflections, the cases' style…), Music & Sound, System and About.
+- **Settings (▲):** Game Library (one tab per console or All in One Flow, Start Games
+  With, Download Missing Covers, Rescan Library…), Flow Settings (Theme, Background, UI
+  Color, Game Cases, Case Lighting, Reflections, the cases' style, Sound Style…), System
+  and About. Stay on any setting for six seconds for a tooltip on what it does.
 
 ## Make it yours
 
@@ -108,6 +119,25 @@ To give one game a different cover, put a picture next to the game with the same
   clear on bright backgrounds.
 - **1.6.5:** a smaller package.
 
+## What's new in 1.6.7
+
+- **Tooltips for every setting:** stay on one for six seconds and a short description
+  slides in at the bottom of the screen.
+- **Arrows only where you can go:** a setting's ‹ › arrows show only in the directions
+  it can still change.
+- **A softer select sound** in every sound style, and **three new sound styles**:
+  Matrix (falling green code), Y2K (chrome bubbles and sparkles; the Y2K theme uses it)
+  and Millennium (early-2000s console menus).
+- **Tilted shelves from wall to wall:** the shelves run to both edges of the screen,
+  however many games you have, and they draw faster than before.
+- **Starts PS3 ISOs without webMAN:** Game Library > Start Games With: Auto (webMAN when
+  it answers, otherwise Cover Flow Pro mounts the game itself), webMAN MOD, or Cover Flow
+  Pro.
+- **Any PKGi:** the PKGi tab finds whichever PKGi is installed; with several, ✕ asks
+  which one.
+- **Clean tab edges** on bright backgrounds, and a selected-tab ring that covers the
+  border.
+
 ## What's next
 
 - Each game's release year in its info line.
@@ -116,7 +146,8 @@ To give one game a different cover, put a picture next to the game with the same
 
 ## If something isn't right
 
-- **"Launching needs webMAN MOD running":** install or start webMAN MOD.
+- **"Launching needs webMAN MOD running":** install or start webMAN MOD, or set
+  **Settings → Game Library → Start Games With** to Auto (PS3 ISOs then start without it).
 - **A game is missing:** check it's in one of the folders above, then run
   **Settings → Game Library → Rescan Library**.
 - **A cover is wrong:** put the right picture next to the game with the same name, then
@@ -130,6 +161,9 @@ To give one game a different cover, put a picture next to the game with the same
 - **The PKG:** `ci/build_ps3.sh` (needs the PSL1GHT SDK; it adds Tiny3D and mbedTLS if
   they're missing).
 - **Tests on a PC:** `make -f Makefile.host test`.
+- **`helper/`:** Cover Flow Pro's own XMB plugin, in progress (it will start PSN games,
+  Classics and PKGi without webMAN). Built with the open-source PS3DK toolchain:
+  `helper/build_helper.sh`.
 - **Screenshots on a PC:** `make -f Makefile.host preview`.
 
 ## Credits

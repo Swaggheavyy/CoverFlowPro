@@ -1843,7 +1843,8 @@ static void draw_cover(const App *a, int plat, const Game *g, const CoverPos *p,
 #define F3_SHELF_YAW   1.36f   /* Tilted: a shelved case's turn (78 degrees, mirrored on the left): its spine to you */
 #define F3_SHELF_RISE  0.20f   /* the shelves run back into the room at this angle */
 #define F3_SHELF_GAP   0.004f  /* between two shelved cases (of a case's height) */
-#define F3_SHELF_MAX   16      /* cases drawn either side on the shelves (they reach the screen's edge) */
+#define F3_SHELF_MAX   16      /* cases drawn either side on the shelves at least */
+#define F3_SHELF_CAP   60      /* 1.6.7: ... and at most: as many as it takes to reach the screen's edges (shelf_reach) */
 #define F3_STEP        0.40f   /* Carousel: the angle between two PS2 cases on the wheel (the others: carousel_step) */
 #define F3_WHEEL_GAP   0.055f  /* Carousel: the gap between two cases (of their height): PS2's at F3_STEP */
 #define F3_FOCAL       2.4f    /* perspective: the eye's distance, in screen heights */
@@ -1854,6 +1855,9 @@ static int g_flow3d;           /* FLOW_STYLE_TILTED / _CAROUSEL while drawing, e
 static float g_f3_hz;          /* the horizon (screen y) every case's floor recedes to */
 static float g_f3_floor;       /* 1.5.4: the floor (screen y) every case stands on, a console's own size or not */
 static int g_f3_lod;           /* a panel over the flow: no titles, side reflections or edge fades */
+static int g_f3_far;           /* 1.6.7: Tilted, past F3_FULL_K cases a side: no reflection, gloss, bevels or edge fades (titles kept) */
+static float g_f3_reflk = 1.0f; /* 1.6.7: Tilted: the reflections fade out along the shelf (1 near the middle) */
+#define F3_FULL_K 6              /* 1.6.7: Tilted: cases either side drawn in full (8: 56 fps on the PS3; 25 full ones: 30 fps) */
 static float g_f3_wx, g_f3_wz; /* the case just placed: where it stands (screen heights, sideways and back) */
 static float g_f3_a;           /* ... and how far from the middle (|index - scroll|) */
 /* 1.5.7: Carousel: where the cases stand on the wheel, from their size on
@@ -1944,6 +1948,72 @@ static float shelf_run(int tab, const GameList *gl, int c, int i)
         run += (g_sh_d[pa] + F3_SHELF_GAP * sf_minf(g_sh_hp[pa], g_sh_hp[pb])) * k;
     }
     return run;
+}
+
+/* 1.6.7: shelf_run for every case along both shelves, from c0 and from c1,
+ * in one pass a frame. shelf_run on its own adds up the cases before each
+ * one again every time: with the shelves now running to the screen's
+ * edges that was O(n^2) a frame, milliseconds on the PS3 in All in One Flow.
+ * g_runs[from c0 / c1][left / right][distance] = shelf_run(tab, gl, c, c +- distance). */
+#define SHELF_RUN_N (F3_SHELF_CAP + 4)
+static float g_runs[2][2][SHELF_RUN_N];
+
+static void shelf_runs_prepare(int tab, const GameList *gl, int c0, int c1)
+{
+    int w, side, m;
+    for (w = 0; w < 2; w++) {
+        int c = w ? c1 : c0;
+        for (side = 0; side < 2; side++) {
+            int dir = side ? 1 : -1;
+            float k = 1.0f / sinf(dir > 0 ? F3_SHELF_YAW - F3_SHELF_RISE : F3_SHELF_YAW + F3_SHELF_RISE), run = 0.0f;
+            g_runs[w][side][0] = 0.0f;
+            g_runs[w][side][1] = 0.0f;
+            for (m = 2; m < SHELF_RUN_N; m++) {
+                int j = c + dir * (m - 1);
+                if (j >= 0 && j < gl->count && j + dir >= 0 && j + dir < gl->count) {
+                    int pa = app_game_plat(tab, &gl->games[j]), pb = app_game_plat(tab, &gl->games[j + dir]);
+                    run += (g_sh_d[pa] + F3_SHELF_GAP * sf_minf(g_sh_hp[pa], g_sh_hp[pb])) * k;
+                }
+                g_runs[w][side][m] = run;
+            }
+        }
+    }
+}
+
+/* shelf_run from the prepared sums (which: 0 for c0, 1 for c1) */
+static float shelf_run_at(int tab, const GameList *gl, int which, int c, int i)
+{
+    int m = i > c ? i - c : c - i;
+    if (m < SHELF_RUN_N) return g_runs[which][i > c ? 1 : 0][m];
+    return shelf_run(tab, gl, c, i);
+}
+
+/* 1.6.7: Tilted: how many cases either side it takes to reach the screen's
+ * edges, as draw_flow_row places them (16 a side stopped short of the
+ * edges: the shelf ended in mid-air; a shelf runs from wall to wall). */
+static int shelf_reach(const Screen *s, int tab, const GameList *gl, float scroll, int center, float xoff)
+{
+    int c0 = sf_clampi((int)floorf(scroll), 0, gl->count - 1), c1 = sf_clampi(c0 + 1, 0, gl->count - 1), k, side, need = F3_SHELF_MAX;
+    float f = sf_clampf(scroll - (float)c0, 0.0f, 1.0f);
+    int p0 = app_game_plat(tab, &gl->games[c0]), p1 = app_game_plat(tab, &gl->games[c1]);
+    float hw_mid = sf_lerp(g_sh_hw[p0], g_sh_hw[p1], f), hp_mid = sf_lerp(g_sh_hp[p0], g_sh_hp[p1], f);
+    if (gl->count <= 0) return need;
+    for (side = 0; side < 2; side++) {
+        for (k = 1; k <= F3_SHELF_CAP; k++) {
+            int idx = side == 0 ? center - k : center + k;
+            CoverPos p;
+            float yaw = 0.0f, run = -1.0f;
+            if (idx < 0 || idx >= gl->count) break;
+            if (sf_absf((float)idx - scroll) > 1.0f && idx != c0 && idx != c1)
+                run = sf_lerp(shelf_run_at(tab, gl, 0, c0, idx), shelf_run_at(tab, gl, 1, c1, idx), f);
+            tab_cover(s, tab, gl, idx, scroll, &p);
+            flow3d_pos(s, app_game_plat(tab, &gl->games[idx]), (float)idx - scroll, &p, &yaw, run, hw_mid, hp_mid);
+            p.cx += xoff;
+            if (k > need) need = k;
+            if (side == 0 ? p.cx + p.w < 0.0f : p.cx - p.w > W()) break;   /* past the edge: the last one needed */
+        }
+    }
+    return need;
 }
 
 /* 1.5.7: Carousel: a case on a wheel of radius R at angle th (to the right):
@@ -2407,7 +2477,7 @@ static void draw_case_side(const App *a, int plat, const Game *g, const CoverPos
     persp_side(p, yaw, depth, right, &sd, &bl);
     wpx = (sd.xr - sd.xl) * d_screen()->px * PA();
     if (rr * p->h * d_screen()->px < 2.0f) rr = 0.0f;   /* corners under two pixels: square */
-    if (g_f3_lod || wpx < 6.0f) rb = 0.0f;               /* small or under a panel: flat */
+    if (g_f3_lod || g_f3_far || wpx < 6.0f) rb = 0.0f;   /* small, far along the shelf or under a panel: flat */
     else if (wpx < 40.0f) nb = 1;                        /* narrow: one piece round each edge */
     np = 2 * nb + 2;
     pmt = (sp == SPINE_PS3 || art) ? SPINE_PS3_TOP : rr;   /* 1.5.5: the insert level with the front's */
@@ -2441,7 +2511,7 @@ static void draw_case_side(const App *a, int plat, const Game *g, const CoverPos
         QUA[n] = 1.0f - S[ia]; QUB[n] = 1.0f - S[ib];   /* across it: 1 at the front, 0 at the back */
         QL[n] = lc;
         (void)diff;
-        QSP[n] = g_f3_lod ? 0.0f : spec * gloss * alpha;
+        QSP[n] = (g_f3_lod || g_f3_far) ? 0.0f : spec * gloss * alpha;
         if (il < 0 || QXL[n] < QXL[il]) il = n;
         if (ir < 0 || QXR[n] > QXR[ir]) ir = n;
         n++;
@@ -2508,7 +2578,7 @@ static void draw_case_side(const App *a, int plat, const Game *g, const CoverPos
         persp_ys(p, QSR[k], rr, 1.0f - rr, &yr0, &yr1);
         strip_q(QXL[k], yl0, yl1, QSL[k], QXR[k], yr0, yr1, QSR[k], s0 + (s1 - s0) * QUA[k], s0 + (s1 - s0) * QUB[k], rr, 1.0f - rr,
                 shade(0xFFFFFFFFu, l, alpha), shade(0xFFFFFFFFu, l, alpha));
-        if (!g_f3_lod && (k == il || k == ir)) {
+        if (!g_f3_lod && !g_f3_far && (k == il || k == ir)) {
             int left = k == il;
             float x = left ? QXL[k] : QXR[k], y0 = left ? yl0 : yr0, y1 = left ? yl1 : yr1;
             float u = s0 + (s1 - s0) * (left ? QUA[k] : QUB[k]), d = left ? -ex : ex;
@@ -2591,7 +2661,7 @@ static void draw_cover_3d(const App *a, int plat, const Game *g, const CoverPos 
     float ff = g_flow3d == FLOW_STYLE_TILTED ? clamp01((0.95f - g_f3_a) / 0.35f) : 1.0f;
     float b = p->bright;                    /* 1.6.2: one shade for all its faces: the front, the spine, the opening edge alike */
     float bs = p->bright * (rface ? 0.34f + 0.42f * sf_absf(sn) : 0.40f + 0.45f * sf_absf(sn));   /* the light comes from the upper left */
-    float k = a->settings.reflections ? REFLECT_ALPHA * alpha * p->bright : 0.0f;
+    float k = a->settings.reflections ? REFLECT_ALPHA * alpha * p->bright * g_f3_reflk : 0.0f;
     CaseWindow cw;
     Persp all, win, sd, bk;
     if (alpha <= 0.003f) return;
@@ -2608,14 +2678,14 @@ static void draw_cover_3d(const App *a, int plat, const Game *g, const CoverPos 
     }
     if (side) persp_side(p, yaw, depth, rface, &sd, &bl);
     (void)bl;
-    if (k > 0.0f && front && ff > 0.01f) {        /* the front's mirror image under its bottom edge */
+    if (k > 0.0f && front && ff > 0.01f && !g_f3_far) {   /* the front's mirror image under its bottom edge */
         int rt = cased ? g_case_tex[plat] : (art > 0.0f ? tex : -1);
         float dl = p->h * REFLECT_DEPTH * all.sl, dr = p->h * REFLECT_DEPTH * all.sr;
         d_set_persp_aa(0);                         /* 1.5.2: they fade out: no edge fades (cheaper) */
         if (rt >= 0)
             d_tex_persp(rt, 0.0f, 1.0f, 1.0f, 1.0f - REFLECT_DEPTH, all.xl, all.yl1, all.yl1 + dl, all.sl, all.xr, all.yr1, all.yr1 + dr,
                         all.sr, sf_col_alpha(0xFFFFFFFFu, k * ff), sf_col_alpha(0xFFFFFFFFu, 0.0f));
-        d_set_persp_aa(!g_f3_lod);
+        d_set_persp_aa(!g_f3_lod && !g_f3_far);
     }
     if (side) {
         /* 1.5.3: the spines' reflections too (they stood out without), as
@@ -2623,7 +2693,7 @@ static void draw_cover_3d(const App *a, int plat, const Game *g, const CoverPos 
          * colour, so its strength isn't scaled by that light a second time.
          * 1.5.4: the case model's side: the spine on the left, the opening
          * edge on the right, as the case is turned (no more mirrored cases) */
-        draw_case_side(a, plat, g, p, yaw, depth, rface, alpha, no_cover, cased, g_f3_lod ? 0.0f : k, spine_tex,
+        draw_case_side(a, plat, g, p, yaw, depth, rface, alpha, no_cover, cased, (g_f3_lod || g_f3_far) ? 0.0f : k, spine_tex,
                        art > 0.5f ? tex : -1, b);
         if (!g_f3_lod && !rface && !(spine_tex >= 0 && cased && plat == PLAT_PS3))   /* a printed spine has its own name */
             draw_spine_title(a, plat, g, &sd, cased, no_cover, bs, alpha);
@@ -2765,7 +2835,11 @@ static void draw_flow_row(App *a, int tab, float xoff, float alpha)
             d_rect_hgrad(cx, ly - th * 0.5f, lw * 0.5f, th, core, clear);
         }
     }
-    for (k = g_flow3d == FLOW_STYLE_TILTED ? F3_SHELF_MAX : LY_MAX_DRAW + (fl > 0.0f ? 3 : 0); k >= 0; k--) {   /* 1.5.2: longer shelves */
+    if (g_flow3d == FLOW_STYLE_TILTED && gl->count > 0) {   /* 1.6.7: the shelves' runs, once */
+        int pc0 = sf_clampi((int)floorf(scroll), 0, gl->count - 1);
+        shelf_runs_prepare(tab, gl, pc0, sf_clampi(pc0 + 1, 0, gl->count - 1));
+    }
+    for (k = g_flow3d == FLOW_STYLE_TILTED ? shelf_reach(s, tab, gl, scroll, center, xoff) : LY_MAX_DRAW + (fl > 0.0f ? 3 : 0); k >= 0; k--) {   /* 1.5.2: longer shelves; 1.6.7: wall to wall */
         int side;
         for (side = 0; side < (k == 0 ? 1 : 2); side++) {
             int idx = side == 0 ? center - k : center + k;
@@ -2784,7 +2858,7 @@ static void draw_flow_row(App *a, int tab, float xoff, float alpha)
                     hw_mid = sf_lerp(g_sh_hw[app_game_plat(tab, &gl->games[c0])], g_sh_hw[app_game_plat(tab, &gl->games[c1])], f);
                     hp_mid = sf_lerp(g_sh_hp[app_game_plat(tab, &gl->games[c0])], g_sh_hp[app_game_plat(tab, &gl->games[c1])], f);
                     if (sf_absf((float)idx - scroll) > 1.0f && idx != c0 && idx != c1)
-                        run = sf_lerp(shelf_run(tab, gl, c0, idx), shelf_run(tab, gl, c1, idx), f);
+                        run = sf_lerp(shelf_run_at(tab, gl, 0, c0, idx), shelf_run_at(tab, gl, 1, c1, idx), f);
                 }
                 if (g_flow3d == FLOW_STYLE_CAROUSEL) {   /* 1.5.7: its place on the wheel; turning away, or past the last place */
                     g_f3_th = carousel_angle_at(tab, gl, idx, scroll, &wfade);
@@ -2840,7 +2914,15 @@ static void draw_flow_row(App *a, int tab, float xoff, float alpha)
                     float fade = 1.0f;
                     if (g_flow3d == FLOW_STYLE_CAROUSEL)   /* 1.5.7: the places decide (1.5.0: from 0.40 rad before the edge) */
                         fade = clamp01((F3_EDGE - sf_absf(g_f3_th)) / 0.15f) * wfade;
+                    /* 1.6.7: the shelves now run to the screen's edges: past F3_FULL_K cases a side the
+                     * cheaper look, and the reflections fade out on the way (a shelf of 25 cases in full
+                     * detail ran at 30 to 45 fps on the PS3) */
+                    g_f3_far = g_flow3d == FLOW_STYLE_TILTED && k > F3_FULL_K;
+                    g_f3_reflk = g_flow3d == FLOW_STYLE_TILTED ? clamp01((float)(F3_FULL_K - k) / 4.0f) : 1.0f;
+                    if (g_f3_far) d_set_persp_aa(0);
                     draw_cover_3d(a, gp, &gl->games[idx], &p, yaw, alpha * ra * fade, tex, art, no_cover, stex);
+                    if (g_f3_far) { d_set_persp_aa(!g_f3_lod); g_f3_far = 0; }
+                    g_f3_reflk = 1.0f;
                 } else {
                     draw_cover(a, app_game_plat(tab, &gl->games[idx]), &gl->games[idx], &p, alpha * ra, tex, art, no_cover,
                                sf_clampf(1.0f - sf_absf((float)idx - scroll) * 2.0f, 0.0f, 1.0f));
@@ -3394,13 +3476,75 @@ static void sect_bar(const App *a, int sect, BarLayout *L)
     int n = 0;
     if (sect == SECT_WEB) n = web_bar(icons, labels, 8);
     else {
-        icons[n] = ICON_CROSS; labels[n++] = a->pkgi_installed ? "Open PKGi" : "PKGi isn't installed";
+        icons[n] = ICON_CROSS; labels[n++] = !a->pkgi_installed ? "PKGi isn't installed" : a->pkgi_n > 1 ? "Choose PKGi" : "Open PKGi";
         icons[n] = ICON_L1; labels[n++] = "Tabs";
         icons[n] = ICON_SELECT; labels[n++] = "Next Song";
         icons[n] = ICON_TRIANGLE; labels[n++] = "Flow Settings";
         icons[n] = ICON_CIRCLE; labels[n++] = "Exit (Hold)";
     }
     bar_from(L, icons, labels, n);
+}
+
+/* 1.6.7: the selected row's tooltip: fades in TOOLTIP_DELAY seconds after
+ * the last button press, out at the next one */
+static const char *tooltip_text(const App *a)
+{
+    if (a->panel == PANEL_NONE || a->about || a->row < 0 || a->row >= a->nrows) return NULL;
+    if (a->panel == PANEL_FLOW && a->hdr_sel != HDR_NONE) return NULL;
+    return menu_help(a->rows[a->row]);
+}
+
+static float tooltip_alpha(const App *a)
+{
+    if (!tooltip_text(a)) return 0.0f;
+    return clamp01((a->help_idle - TOOLTIP_DELAY) / 0.35f);
+}
+
+/* where the bar's buttons were: a glass strip with the text, one line or two */
+static void draw_tooltip(const App *a, const BarLayout *L, float alpha)
+{
+    const char *t = tooltip_text(a);
+    char l1[200], l2[200];
+    float em = L->em * 0.95f, pad = d_xu(L->bar_h * 0.55f), maxw = L->bar_w - 2.0f * pad, w1, w2 = 0.0f, bw, bh, by, cx;
+    size_t n, cut = 0, i;
+    uint32_t acc = accent_or(0xFFFFFFFFu, 1.0f) | 0xFFu;
+    if (!t || alpha <= 0.003f) return;
+    n = strlen(t);
+    sf_strlcpy(l1, t, sizeof(l1));
+    l2[0] = '\0';
+    if (d_text_width(&g_font_main, em, t) > maxw) {          /* two lines: break at the space nearest the middle that fits */
+        for (i = 1; i < n && i < sizeof(l1) - 1; i++) {
+            if (t[i] != ' ') continue;
+            memcpy(l1, t, i); l1[i] = '\0';
+            if (d_text_width(&g_font_main, em, l1) > maxw) break;
+            cut = i;
+            if (i >= n / 2) break;
+        }
+        if (cut > 0) {
+            memcpy(l1, t, cut); l1[cut] = '\0';
+            sf_strlcpy(l2, t + cut + 1, sizeof(l2));
+        } else sf_strlcpy(l1, t, sizeof(l1));
+    }
+    w1 = sf_minf(d_text_width(&g_font_main, em, l1), maxw);
+    if (l2[0]) w2 = sf_minf(d_text_width(&g_font_main, em, l2), maxw);
+    bw = sf_maxf(w1, w2) + 2.0f * pad + d_xu(em * 1.4f);
+    bh = l2[0] ? L->bar_h * 1.15f : L->bar_h * 0.80f;
+    cx = L->bar_x + L->bar_w * 0.5f;
+    by = L->bar_y + L->bar_h * 0.5f - bh * 0.5f;
+    d_rrect_shadow(cx - bw * 0.5f, by, bw, bh, bh * 0.32f, bh * 0.35f, sf_col_alpha(0x000000FFu, 0.35f * alpha));
+    glass(cx - bw * 0.5f, by, bw, bh, bh * 0.32f, 0x161A24D8u, alpha, 0.9f);
+    d_rrect_stroke(cx - bw * 0.5f, by, bw, bh, bh * 0.32f, 0.0022f * H(), sf_col_alpha(acc, 0.55f * alpha));
+    {   /* an "i" in the UI colour, then the text */
+        float ix = cx - bw * 0.5f + pad + d_xu(em * 0.35f), iy = by + bh * 0.5f, tx = ix + d_xu(em * 0.85f);
+        d_disc(ix, iy, em * 0.42f, sf_col_alpha(acc, 0.9f * alpha));
+        d_text(&g_font_main, ix, iy, em * 0.62f, sf_col_alpha(0x10131AFFu, alpha), "i", ALIGN_CENTER);
+        if (l2[0]) {
+            d_text_fit(&g_font_main, tx, iy - em * 0.62f, em, sf_col_alpha(TH_TEXT, alpha), l1, ALIGN_LEFT, maxw);
+            d_text_fit(&g_font_main, tx, iy + em * 0.62f, em, sf_col_alpha(TH_TEXT, alpha), l2, ALIGN_LEFT, maxw);
+        } else {
+            d_text_fit(&g_font_main, tx, iy, em, sf_col_alpha(TH_TEXT, alpha), l1, ALIGN_LEFT, maxw);
+        }
+    }
 }
 
 static void draw_bar(const App *a, float alpha)
@@ -3421,7 +3565,7 @@ static void draw_bar(const App *a, float alpha)
     else anim_approach(&g_bar_sel, (float)want_sel, 1.0f / 0.15f, dt);
     ui_bar_layout(0, &main_l);
     ui_bar_layout(1, &panel_l);
-    ui_bar_layout(a->panel == PANEL_DISC ? 2 : 4, &sel_l);
+    ui_bar_layout(a->panel == PANEL_DISC || a->panel == PANEL_PKGI ? 2 : 4, &sel_l);
     ui_bar_layout(3, &disp_l);
     if (a->card == CARD_CONTROLS) ui_bar_layout(a->ctl_row >= CTL_COUNT ? 10 : 6, &about_l);       /* 1.4.0 */
     else if (a->card == CARD_FILES) ui_bar_layout(a->fm_confirm ? 8 : 7, &about_l);
@@ -3448,8 +3592,11 @@ static void draw_bar(const App *a, float alpha)
         }
     }
     if (pe > 0.0f) {
-        /* the panel's controls follow the selected row (crossfade); the About card has only Back */
-        float pa = alpha * pe * (1.0f - ab);
+        /* the panel's controls follow the selected row (crossfade); the About card has only Back.
+         * 1.6.7: after TOOLTIP_DELAY on a row, its tooltip takes the bar's place */
+        float tip = tooltip_alpha(a);
+        float pa = alpha * pe * (1.0f - ab) * (1.0f - tip);
+        if (tip > 0.0f) draw_tooltip(a, &panel_l, alpha * pe * (1.0f - ab) * tip);
         if (a->panel == PANEL_FLOW && a->hdr_sel != HDR_NONE) {     /* 1.4.0: on the Home / Power buttons */
             BarLayout hdr_l;
             ui_bar_layout(9, &hdr_l);
@@ -3478,24 +3625,36 @@ static void shadow_under(const Font *f, float x, float y, float em, const char *
         d_text_fit(f, x + d_xu(k_o[i][0] * em), y + k_o[i][1] * em, em, sf_col_alpha(0x000000FFu, 0.13f * al * g_row_shadow), t, align, maxw);
 }
 
+/* arrows: 1 the left one, 2 the right one (1.6.7: each only where the value
+ * can still go; its room is kept, so the value doesn't move) */
 static void draw_value(float xr, float cy, float em, const char *val, int selected, int arrows, float alpha)
 {
     uint32_t c = sf_col_alpha(selected ? TH_TEXT : TH_TEXT_DIM, alpha);
     if (arrows && selected) {
         float aw = d_text_width(&g_font_main, em, "\xE2\x80\xBA");
         float vw;
-        shadow_under(&g_font_main, xr, cy, em, "\xE2\x80\xBA", ALIGN_RIGHT, 1.0e6f, alpha);
-        d_text(&g_font_main, xr, cy, em, c, "\xE2\x80\xBA", ALIGN_RIGHT);
+        if (arrows & 2) {
+            shadow_under(&g_font_main, xr, cy, em, "\xE2\x80\xBA", ALIGN_RIGHT, 1.0e6f, alpha);
+            d_text(&g_font_main, xr, cy, em, c, "\xE2\x80\xBA", ALIGN_RIGHT);
+        }
         xr -= aw + d_xu(em * 0.45f);
         shadow_under(&g_font_main, xr, cy, em, val, ALIGN_RIGHT, 1.0e6f, alpha);
         vw = d_text(&g_font_main, xr, cy, em, c, val, ALIGN_RIGHT);
         xr -= vw + d_xu(em * 0.45f);
-        shadow_under(&g_font_main, xr, cy, em, "\xE2\x80\xB9", ALIGN_RIGHT, 1.0e6f, alpha);
-        d_text(&g_font_main, xr, cy, em, c, "\xE2\x80\xB9", ALIGN_RIGHT);
+        if (arrows & 1) {
+            shadow_under(&g_font_main, xr, cy, em, "\xE2\x80\xB9", ALIGN_RIGHT, 1.0e6f, alpha);
+            d_text(&g_font_main, xr, cy, em, c, "\xE2\x80\xB9", ALIGN_RIGHT);
+        }
     } else {
         shadow_under(&g_font_main, xr, cy, em, val, ALIGN_RIGHT, 1.0e6f, alpha);   /* 1.4.2 (Game Settings only) */
         d_text(&g_font_main, xr, cy, em, c, val, ALIGN_RIGHT);
     }
+}
+
+/* 1.6.7: which of draw_value's arrows the selected row gets */
+static int row_arrows(const App *a, RowKind k)
+{
+    return (app_row_can_change(a, k, -1) ? 1 : 0) | (app_row_can_change(a, k, +1) ? 2 : 0);
 }
 
 /* room one of draw_value's ‹ › takes */
@@ -3656,7 +3815,7 @@ static void panel_geo(const App *a, PanelGeo *g)
     memset(g, 0, sizeof(*g));
     g->vis = app_panel_visible_rows(a);
     g->alpha = clamp01(a->panel_anim * (1.0f - ease_in_out(a->about_t)) * 1.6f);
-    if (a->panel == PANEL_FLOW) {
+    if (a->panel == PANEL_FLOW || a->panel == PANEL_PKGI) {   /* 1.6.5: Choose PKGi too (no case beside it) */
         /* 0.8.1: a whole card that slides in, its glowing outline all round */
         float dw = sf_minf(d_xu(0.645f * H()), W() * 0.56f), pad = d_xu(0.040f * H());   /* 0.36 W at 16:9, wider share at 4:3 */
         float mx = d_xu(0.032f * H());
@@ -3926,7 +4085,8 @@ static void draw_panel(App *a)
     float dt, scroll_y, clip_top, clip_bot;
     uint32_t hot = accent() | 0xFFu;
     char gtitle[64];
-    const char *ptitle = a->panel == PANEL_GAME ? "Game Settings" : a->panel == PANEL_DISC ? "Choose Disc" : "Settings";
+    const char *ptitle = a->panel == PANEL_GAME ? "Game Settings" : a->panel == PANEL_DISC ? "Choose Disc" :
+                         a->panel == PANEL_PKGI ? "Choose PKGi" : "Settings";
     int page_key = a->panel * 64 + a->flow_group + 1, snap;
     if (a->panel_anim <= 0.0f) return;
     if (per_game) {
@@ -3964,7 +4124,9 @@ static void draw_panel(App *a)
         float rt = clamp01((a->page_t - 0.02f) / 0.24f), re = ease_out_cubic(rt);
         float ox = (1.0f - re) * (float)a->page_dir * d_xu(0.05f * H()), al = g.alpha * re;
         float tem = g.drawer ? 0.040f * H() : 0.045f * H();
-        if (g.drawer) {
+        if (g.drawer && a->panel != PANEL_FLOW) {       /* 1.6.5: Choose PKGi: the title alone */
+            d_text_fit(&g_font_main, g.x + ox, g.title_y, tem, sf_col_alpha(TH_TEXT, al), ptitle, ALIGN_LEFT, g.w);
+        } else if (g.drawer) {
             /* 1.4.0: the title on the left, the round Home and Power buttons on the right */
             float br = 0.027f * H(), bx1 = g.x + ox + g.w - d_xu(br), bx0 = bx1 - d_xu(br * 2.0f + 0.018f * H());
             d_text_fit(&g_font_main, g.x + ox, g.title_y, tem, sf_col_alpha(TH_TEXT, al), ptitle, ALIGN_LEFT,
@@ -4044,6 +4206,21 @@ static void draw_panel(App *a)
         xr = g.x + ox + g.w - d_xu(g.rh * 0.34f);       /* 1.4.1: the scrollbar is outside the rows now */
         /* 0.8.4: every name in the same colour: moving changes nothing but where the outline is */
         tc = TH_TEXT;
+        if (k == ROW_P_PKGI) {                       /* 1.6.5: a PKGi app: its name, version and ID */
+            const ScanPkgi *pk = i < a->pkgi_n ? &a->pkgi[i] : NULL;
+            char lab[96];
+            if (!pk) continue;
+            snprintf(val, sizeof(val), "%s%s%s", pk->ver, pk->ver[0] ? "  " : "", pk->id);
+            sf_strlcpy(lab, pk->title[0] ? pk->title : "PKGi", sizeof(lab));
+            {
+                float gap = d_xu(g.em * 1.4f), vw = d_text_width(&g_font_main, g.em * 0.9f, val);
+                float lw = sf_minf(d_text_width(&g_font_main, g.em, lab), xr - xl - vw - gap);
+                float x0 = (xl + xr) * 0.5f - (lw + gap + vw) * 0.5f;
+                d_text_fit(&g_font_main, x0, cy, g.em, sf_col_alpha(tc, fa), lab, ALIGN_LEFT, lw);
+                d_text(&g_font_main, x0 + lw + gap + vw, cy, g.em * 0.9f, sf_col_alpha(TH_TEXT_DIM, fa), val, ALIGN_RIGHT);
+            }
+            continue;
+        }
         if (k == ROW_D_DISC) {
             const Disc *dd = lib_game_disc(a->lib, game, i);
             char lab[TITLE_MAX];
@@ -4074,7 +4251,7 @@ static void draw_panel(App *a)
         if (menu_is_group(k)) {
             d_text(&g_font_main, xr, cy, g.em * 1.25f, sf_col_alpha(tc, fa), "\xE2\x80\xBA", ALIGN_RIGHT);
         } else if (k == ROW_F_BACKGROUND) {
-            draw_value(sel ? xr : xr - slot, cy, g.em, val, sel, sel, fa);
+            draw_value(sel ? xr : xr - slot, cy, g.em, val, sel, sel ? row_arrows(a, k) : 0, fa);
             draw_bg_carousel(a, xl0, ry + g.rh * 0.90f, xr0 - xl0, rh - g.rh * 0.90f - 0.016f * H(), g_row_anim[i], fa);
         } else if (k == ROW_F_UI_COLOR) {
             draw_color_dots(xr, cy, g_row_anim[i], fa);
@@ -4084,7 +4261,7 @@ static void draw_panel(App *a)
             const char *const *names = NULL;
             int cur = 0, n = menu_segments(k, a->panel_plat, &a->panel_cfg, &names, &cur);
             if (n > 0) draw_segments(xr, cy, g.em, names, n, g_row_anim[i], sel, fa);
-            else if (val[0]) draw_value(sel ? xr : xr - slot, cy, g.em, val, sel, sel, fa);
+            else if (val[0]) draw_value(sel ? xr : xr - slot, cy, g.em, val, sel, sel ? row_arrows(a, k) : 0, fa);
         } else if (menu_is_slider(k)) {
             float tw = d_xu(0.15f * H()), th2 = 0.0075f * H(), tx = xr - tw;
             float v = g_row_anim[i];
@@ -4095,7 +4272,7 @@ static void draw_panel(App *a)
         } else if (k == ROW_G_PS2CFG && (!a->ps2cfg_ok || a->ps2cfg_avail == 1u)) {
             draw_value(xr - slot, cy, g.em, val, 0, 0, fa * 0.6f);       /* 1.2: nothing to pick: no arrows */
         } else if (val[0]) {
-            draw_value((sel || menu_is_action(k)) ? xr : xr - slot, cy, g.em, val, sel, sel && !menu_is_action(k), fa);
+            draw_value((sel || menu_is_action(k)) ? xr : xr - slot, cy, g.em, val, sel, sel && !menu_is_action(k) ? row_arrows(a, k) : 0, fa);
         }
     }
     g_row_shadow = 0.0f;
@@ -5134,10 +5311,15 @@ static void draw_pkgi_page(const App *a, float xoff, float alpha)
         if (a->pkgi_installed) {
             snprintf(ln, sizeof(ln), "%s%s%s", a->pkgi_title[0] ? a->pkgi_title : "PKGi PS3", a->pkgi_ver[0] ? "  \xC2\xB7  " : "", a->pkgi_ver);
             d_text(&g_font_main, cx, y, 0.040f * H(), sf_col_alpha(TH_TEXT, alpha), ln, ALIGN_CENTER);
-            d_text(&g_font_main, cx, y + 0.050f * H(), 0.025f * H(), sf_col_alpha(TH_TEXT_DIM, alpha),
-                   "Download games, DLC, themes and avatars straight to your PS3", ALIGN_CENTER);
+            if (a->pkgi_n > 1) {                         /* 1.6.5 */
+                char more[80];
+                snprintf(more, sizeof(more), "%d PKGi apps installed: choose which one to open", a->pkgi_n);
+                d_text(&g_font_main, cx, y + 0.050f * H(), 0.025f * H(), sf_col_alpha(TH_TEXT_DIM, alpha), more, ALIGN_CENTER);
+            } else
+                d_text(&g_font_main, cx, y + 0.050f * H(), 0.025f * H(), sf_col_alpha(TH_TEXT_DIM, alpha),
+                       "Download games, DLC, themes and avatars straight to your PS3", ALIGN_CENTER);
             {   /* the button */
-                const char *bt = "Open PKGi";
+                const char *bt = a->pkgi_n > 1 ? "Choose PKGi" : "Open PKGi";
                 float em = 0.030f * H(), bh = 0.062f * H(), tw = d_text_width(&g_font_main, em, bt), bw = tw + d_xu(bh * 1.6f);
                 float by = y + 0.125f * H();
                 d_rrect(cx - bw * 0.5f, by - bh * 0.5f, bw, bh, bh * 0.5f, sf_col_alpha(acc, 0.90f * alpha));
@@ -5147,7 +5329,7 @@ static void draw_pkgi_page(const App *a, float xoff, float alpha)
         } else {
             d_text(&g_font_main, cx, y, 0.036f * H(), sf_col_alpha(TH_TEXT, alpha), "PKGi isn't installed", ALIGN_CENTER);
             d_text(&g_font_main, cx, y + 0.048f * H(), 0.024f * H(), sf_col_alpha(TH_TEXT_DIM, alpha),
-                   "Install pkgi.gnpdrm.pkg (" PKGI_ID ") from Package Manager, then Rescan Library", ALIGN_CENTER);
+                   "Install any PKGi PS3 from Package Manager, then Rescan Library", ALIGN_CENTER);
         }
     }
 }
@@ -5207,7 +5389,7 @@ static void draw_flow_ui(App *a, const UiMetrics *mm, float intro, float ia)
         draw_sect(a, a->sect, &m, intro, ia * behind, 0.0f, 1.0f);
     }
     if (a->panel != PANEL_NONE) {
-        if (a->panel == PANEL_FLOW) {      /* the cover flow dims under the drawer */
+        if (a->panel == PANEL_FLOW || a->panel == PANEL_PKGI) {      /* the cover flow dims under the drawer */
             PanelGeo g;
             panel_geo(a, &g);
             if (g.drawer && g.alpha > 0.003f) frost_snapshot(0);   /* 0.9.6: the cover flow, for the drawer's glass */

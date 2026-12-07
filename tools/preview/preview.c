@@ -729,6 +729,69 @@ int main(int argc, char **argv)
         layout_set_ps1_scale(LY_PS1_SCALE);
         return 0;
     }
+    if (getenv("SF_PREVIEW_SHELF")) {     /* 1.6.7: Tilted, mid-library: the shelves wall to wall */
+        pv_covers_on(1);
+        pv_load_cases(getenv("SF_PREVIEW_CASES"));
+        g_app.settings.cases = 1;
+        step(0, LOAD_MIN_TIME + 2.0f);
+        while (g_app.mode != MODE_FLOW && guard++ < 100000) step(0, DT);
+        step(0, 2.0f);
+        g_app.tab = g_app.tab_prev = PLAT_PS3;
+        app_select(&g_app, PLAT_PS3, g_app.lib->tab[PLAT_PS3].count / 2, 0);
+        g_app.settings.flow_style = FLOW_STYLE_TILTED;
+        step_covers(3.0f);
+        pv_spines();
+        g_app.music_card_t = g_app.music_card_len;
+        render("96_shelf_wall_to_wall", 1920, 1080);
+        return 0;
+    }
+    if (getenv("SF_PREVIEW_TIPS")) {      /* 1.6.7: Sound Style at XMB (one arrow), then its tooltip */
+        int k;
+        step(0, LOAD_MIN_TIME + 2.0f);
+        while (g_app.mode != MODE_FLOW && guard++ < 100000) step(0, DT);
+        step(0, 2.0f);
+        g_app.settings.sfx_style = 0;
+        press(SFB_TRIANGLE); step(0, 0.6f);
+        press(SFB_DOWN); step(0, 0.2f);
+        press(SFB_CROSS); step(0, 0.6f);                   /* Flow Settings */
+        for (k = 0; k < g_app.nrows && g_app.rows[g_app.row] != ROW_F_SFX_STYLE; k++) { press(SFB_DOWN); step(0, 0.15f); }
+        step(0, 0.5f);
+        render("97_arrows_xmb_first", 1920, 1080);
+        step(0, TOOLTIP_DELAY + 0.6f);
+        render("97_tooltip", 1920, 1080);
+        for (k = 0; k < g_app.nrows && g_app.rows[g_app.row] != ROW_F_LAUNCHER; k++) { press(SFB_UP); step(0, 0.15f); }
+        press(SFB_CIRCLE); step(0, 0.6f);
+        press(SFB_UP); step(0, 0.2f);
+        press(SFB_CROSS); step(0, 0.6f);                   /* Game Library */
+        for (k = 0; k < g_app.nrows && g_app.rows[g_app.row] != ROW_F_CONSOLES; k++) { press(SFB_DOWN); step(0, 0.15f); }
+        step(0, TOOLTIP_DELAY + 0.6f);
+        render("97_tooltip_two_lines", 1920, 1080);
+        return 0;
+    }
+    if (getenv("SF_PREVIEW_PKGI")) {      /* 1.6.5: two PKGi apps: the PKGi page, then Choose PKGi */
+        step(0, LOAD_MIN_TIME + 2.0f);
+        while (g_app.mode != MODE_FLOW && guard++ < 100000) step(0, DT);
+        step(0, 2.0f);
+        g_app.pkgi_installed = 1;
+        g_app.pkgi_n = 2;
+        snprintf(g_app.pkgi[0].id, sizeof(g_app.pkgi[0].id), "NP00PKGI3");
+        snprintf(g_app.pkgi[0].title, sizeof(g_app.pkgi[0].title), "PKGi PS3");
+        snprintf(g_app.pkgi[0].ver, sizeof(g_app.pkgi[0].ver), "1.30");
+        snprintf(g_app.pkgi[1].id, sizeof(g_app.pkgi[1].id), "PKGI00001");
+        snprintf(g_app.pkgi[1].title, sizeof(g_app.pkgi[1].title), "PKGi PS3 RUS MOD");
+        snprintf(g_app.pkgi[1].ver, sizeof(g_app.pkgi[1].ver), "1.10");
+        g_app.pkgi_cur = 0;
+        snprintf(g_app.pkgi_title, sizeof(g_app.pkgi_title), "PKGi PS3");
+        snprintf(g_app.pkgi_ver, sizeof(g_app.pkgi_ver), "1.30");
+        while (g_app.sect != SECT_PKGI && guard++ < 100000) { press(SFB_R1); step(0, 0.4f); }
+        step(0, 0.8f);
+        render("98_pkgi_two", 1920, 1080);
+        press(SFB_CROSS); step(0, 0.8f);
+        render("98_pkgi_choose", 1920, 1080);
+        press(SFB_DOWN); step(0, 0.4f);
+        render("98_pkgi_choose_2nd", 1920, 1080);
+        return 0;
+    }
     if (getenv("SF_PREVIEW_BRIGHT")) {    /* 1.6.3: a bright picture behind the bar and the cases (SF_PREVIEW_PIC) */
         int st, j;
         const char *pic = getenv("SF_PREVIEW_PIC") ? getenv("SF_PREVIEW_PIC") : "Aero - Glass Waves.jpg";

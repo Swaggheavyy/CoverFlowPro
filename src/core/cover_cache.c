@@ -138,6 +138,13 @@ static int fill(CoverCache *cc, int tab, int center, int count, int *loads)
     return 1;
 }
 
+void cc_set_window(CoverCache *cc, int window)
+{
+    if (window < 1) window = 1;
+    if (window > cc->budget) window = cc->budget;
+    cc->window = window;
+}
+
 void cc_update(CoverCache *cc, int tab, int center, int count)
 {
     int loads = 0, t;

@@ -444,42 +444,86 @@ static void sort_all(App *a, int keep_selection)
     drop_covers(a);
 }
 
-/* 1.3.0: is PKGi installed (its PARAM.SFO), its name and version, its icon */
+/* 1.6.5: show the i-th PKGi on the PKGi tab: its name, version and icon */
+static void pkgi_show(App *a, int i)
+{
+    char path[64];
+    const ScanPkgi *p;
+    if (i < 0 || i >= a->pkgi_n) return;
+    p = &a->pkgi[i];
+    a->pkgi_cur = i;
+    sf_strlcpy(a->pkgi_title, p->title[0] ? p->title : "PKGi", sizeof(a->pkgi_title));
+    sf_strlcpy(a->pkgi_ver, p->ver, sizeof(a->pkgi_ver));
+    snprintf(path, sizeof(path), "/dev_hdd0/game/%s/ICON0.PNG", p->id);
+    a->pkgi_tex = -1;
+    if (a->host.load_image_tex && a->host.load_image_tex(path, TEX_PKGI, 640, 352, &a->pkgi_w, &a->pkgi_h) == 0) a->pkgi_tex = TEX_PKGI;
+}
+
+/* 1.3.0: is PKGi installed, its name and version, its icon. 1.6.5: any PKGi
+ * (the scan notes every app whose name or ID says PKGi, whatever fork and
+ * title ID); the one last started is shown, else the first found */
 static void pkgi_probe(App *a)
 {
     static unsigned char buf[8192];
-    int n;
+    int i, n, cur = 0;
     a->pkgi_installed = 0;
+    a->pkgi_n = 0;
+    a->pkgi_cur = 0;
     a->pkgi_title[0] = a->pkgi_ver[0] = '\0';
-    if (!a->host.read_at) return;
-    n = a->host.read_at(a->host.fs_ctx, PKGI_DIR "/PARAM.SFO", 0, buf, sizeof(buf));
-    if (n <= 0) { log_printf("pkgi: not installed (%s)", PKGI_DIR); return; }
+    for (i = 0; i < a->scanner.npkgi && a->pkgi_n < SCAN_PKGI_MAX; i++) a->pkgi[a->pkgi_n++] = a->scanner.pkgi[i];
+    if (a->pkgi_n == 0 && a->host.read_at) {      /* not scanned (a short scan): PKGi PS3's own folder */
+        n = a->host.read_at(a->host.fs_ctx, PKGI_DIR "/PARAM.SFO", 0, buf, sizeof(buf));
+        if (n > 0) {
+            ScanPkgi *p = &a->pkgi[0];
+            if (!scanner_pkgi_kind(buf, (size_t)n, p->id, sizeof(p->id), p->title, sizeof(p->title), p->ver, sizeof(p->ver))) {
+                sf_strlcpy(p->id, PKGI_ID, sizeof(p->id));
+                sf_strlcpy(p->title, "PKGi PS3", sizeof(p->title));
+                p->ver[0] = '\0';
+            }
+            a->pkgi_n = 1;
+        }
+    }
+    if (a->pkgi_n == 0) { log_printf("pkgi: none installed"); return; }
     a->pkgi_installed = 1;
-    if (sfo_get_str(buf, (size_t)n, "TITLE", a->pkgi_title, sizeof(a->pkgi_title)) != 0) sf_strlcpy(a->pkgi_title, "PKGi PS3", sizeof(a->pkgi_title));
-    if (sfo_get_str(buf, (size_t)n, "APP_VER", a->pkgi_ver, sizeof(a->pkgi_ver)) != 0) a->pkgi_ver[0] = '\0';
-    if (a->pkgi_ver[0] == '0' && a->pkgi_ver[1]) memmove(a->pkgi_ver, a->pkgi_ver + 1, strlen(a->pkgi_ver));   /* 01.30 -> 1.30 */
-    if (a->pkgi_tex < 0 && a->host.load_image_tex &&
-        a->host.load_image_tex(PKGI_DIR "/ICON0.PNG", TEX_PKGI, 640, 352, &a->pkgi_w, &a->pkgi_h) == 0)
-        a->pkgi_tex = TEX_PKGI;
-    log_printf("pkgi: \"%s\" %s installed%s", a->pkgi_title, a->pkgi_ver, a->pkgi_tex >= 0 ? " (icon loaded)" : "");
+    for (i = 0; i < a->pkgi_n; i++) if (a->settings.pkgi_id[0] && strcmp(a->pkgi[i].id, a->settings.pkgi_id) == 0) cur = i;
+    pkgi_show(a, cur);
+    for (i = 0; i < a->pkgi_n; i++)
+        log_printf("pkgi: %s \"%s\" %s installed%s%s", a->pkgi[i].id, a->pkgi[i].title, a->pkgi[i].ver,
+                   i == cur ? " (shown)" : "", i == cur && a->pkgi_tex >= 0 ? " (icon loaded)" : "");
 }
 
 /* 1.3.0: PKGi from the PKGi tab. webMAN's /play.ps3?<ID> only knows IDs like
  * BLUS12345; for NP00PKGI3 it pressed ✖ on whatever the XMB had selected
  * (this app), so Cover Flow Pro just started again. */
-static void launch_pkgi(App *a)
+/* 1.6.5: start the i-th PKGi found (and remember it) */
+static void launch_pkgi_at(App *a, int i)
 {
-    if (!a->pkgi_installed) { app_show_toast(a, "PKGi isn't installed (" PKGI_ID ")"); return; }
-    if (a->host.is_file && !a->host.is_file(a->host.fs_ctx, PKGI_DIR "/USRDIR/EBOOT.BIN")) {
+    const char *id = (i >= 0 && i < a->pkgi_n) ? a->pkgi[i].id : PKGI_ID;
+    char eboot[64];
+    snprintf(eboot, sizeof(eboot), "/dev_hdd0/game/%s/USRDIR/EBOOT.BIN", id);
+    if (a->host.is_file && !a->host.is_file(a->host.fs_ctx, eboot)) {
         app_show_toast(a, "PKGi's program is missing: install PKGi again");
         return;
+    }
+    if (i >= 0 && i < a->pkgi_n && (i != a->pkgi_cur || strcmp(a->settings.pkgi_id, id) != 0)) {
+        if (i != a->pkgi_cur) pkgi_show(a, i);
+        sf_strlcpy(a->settings.pkgi_id, id, sizeof(a->settings.pkgi_id));
+        app_save(a);
     }
     /* Starting PKGi's EBOOT.BIN straight from here (exitspawn) doesn't work on
      * HEN: 1.3.0 and 1.3.2 tests ended at the XMB, the hand-over is accepted
      * but PKGi never runs, and the next game start hung the console. PKGi
      * starts like an installed Classic, from a one-item XMB folder. */
-    log_printf("launch: PKGi through the XMB folder");
-    launch_xmb_id(a, PKGI_ID, a->pkgi_title[0] ? a->pkgi_title : "PKGi");
+    log_printf("launch: PKGi %s through the XMB folder", id);
+    launch_xmb_id(a, id, a->pkgi_title[0] ? a->pkgi_title : "PKGi");
+}
+
+/* 1.6.5: one PKGi: start it; several: choose which */
+static void launch_pkgi(App *a)
+{
+    if (!a->pkgi_installed) { app_show_toast(a, "No PKGi is installed"); return; }
+    if (a->pkgi_n > 1) { app_open_panel(a, PANEL_PKGI); return; }
+    launch_pkgi_at(a, a->pkgi_n ? 0 : -1);
 }
 
 static void finish_library(App *a)
@@ -744,7 +788,7 @@ static void scan_music(App *a)
  * build copies them into the backgrounds folder at start-up). */
 static const struct { const char *bg; int color, sfx, station; } k_themes[THEME_COUNT] = {
     { NULL, -1, -1, -1 },
-    { "Y2K - Liquid Chrome.jpg", UI_COLOR_PINK, SFX_STYLE_CODE, 3 },     /* Y2K Lounge */
+    { "Y2K - Liquid Chrome.jpg", UI_COLOR_PINK, SFX_STYLE_Y2K, 3 },      /* Y2K Lounge (1.6.7: its own sound style; was Code) */
     { "Aero - Bubbles.jpg", UI_COLOR_CYAN, SFX_STYLE_AERO, 4 },          /* Aero Sky */
 };
 
@@ -1243,9 +1287,14 @@ void app_open_panel(App *a, int panel)
     int plat = g ? app_game_kind(g) : app_game_plat(a->tab, g);
     if ((panel == PANEL_GAME || panel == PANEL_DISC) && !g) return;
     if (panel == PANEL_DISC && g->ndisc < 2) return;
+    if (panel == PANEL_PKGI && a->pkgi_n < 2) return;
     a->panel = panel;
     a->panel_open = 1;
-    if (panel == PANEL_DISC) {
+    if (panel == PANEL_PKGI) {                   /* 1.6.5: Choose PKGi */
+        int i;
+        a->nrows = a->pkgi_n < MENU_MAX_ROWS ? a->pkgi_n : MENU_MAX_ROWS;
+        for (i = 0; i < a->nrows; i++) a->rows[i] = ROW_P_PKGI;
+    } else if (panel == PANEL_DISC) {
         int i;
         a->nrows = g->ndisc < MENU_MAX_ROWS ? g->ndisc : MENU_MAX_ROWS;
         for (i = 0; i < a->nrows; i++) a->rows[i] = ROW_D_DISC;
@@ -1270,7 +1319,8 @@ void app_open_panel(App *a, int panel)
         if (!a->bg_pend) a->bg_pick = bg_current_choice(a);
         bgt_focus(a->bg_pick - BG_NSTYLES);
     }
-    spring_snap(&a->row_hl, 0.0f);
+    if (panel == PANEL_PKGI) a->row = sf_clampi(a->pkgi_cur, 0, a->nrows - 1);   /* the one last used */
+    spring_snap(&a->row_hl, (float)a->row);
     spring_snap(&a->list_scroll, 0.0f);
     a->page_t = 0.0f; a->page_dir = 1;
     a->panel_plat = plat;
@@ -1281,8 +1331,9 @@ void app_open_panel(App *a, int panel)
     a->ps2cfg_ok = 0;
     if (g && panel == PANEL_GAME && plat == PLAT_PS2 && !(g->flags & GAME_PKG)) ps2cfg_probe(a, g);
     sound_play(SND_OPEN);
-    log_printf("panel: open %s%s%s", panel == PANEL_GAME ? "Game Settings" : panel == PANEL_DISC ? "Choose Disc" : "Flow Settings",
-               g && panel != PANEL_FLOW ? " for " : "", g && panel != PANEL_FLOW ? lib_title(a->lib, g) : "");
+    log_printf("panel: open %s%s%s", panel == PANEL_GAME ? "Game Settings" : panel == PANEL_DISC ? "Choose Disc" :
+               panel == PANEL_PKGI ? "Choose PKGi" : "Flow Settings",
+               g && panel != PANEL_FLOW && panel != PANEL_PKGI ? " for " : "", g && panel != PANEL_FLOW && panel != PANEL_PKGI ? lib_title(a->lib, g) : "");
 }
 
 void app_close_panel(App *a)
@@ -1486,6 +1537,33 @@ static void ps2cfg_adopt_old_copies(App *a, int old)
 }
 
 /* ←/→/✖ on the row: step through Auto and the configs that exist */
+int app_row_can_change(const App *a, RowKind k, int dir)
+{
+    int cur, n;
+    if (k == ROW_F_BACKGROUND) {                 /* the carousel: built-in looks, then the pictures */
+        int choices = app_bg_choices(a), at = a->bg_pick;
+        if (at < 0 || at >= choices) {
+            int i;
+            at = 0;
+            for (i = 0; i < BG_NSTYLES; i++) if (k_bg_styles[i] == a->settings.background) at = i;
+        }
+        return dir < 0 ? at > 0 : at < choices - 1;
+    }
+    if (k == ROW_G_PS2CFG) {                      /* as ps2cfg_cycle steps */
+        int c = sf_clampi(a->panel_cfg.ps2cfg, 0, PS2CFG_COUNT - 1), i;
+        if (!a->ps2cfg_ok || a->ps2cfg_avail == 1u) return 0;
+        for (i = 0; i < PS2CFG_COUNT; i++) {
+            c += dir < 0 ? -1 : 1;
+            if (c < 0 || c >= PS2CFG_COUNT) return 0;
+            if (c > 0 && c == a->ps2cfg_auto && c != a->panel_cfg.ps2cfg) continue;
+            if (a->ps2cfg_avail & (1u << c)) return 1;
+        }
+        return 0;
+    }
+    if (!menu_value_pos(k, a->panel_plat, &a->settings, &a->panel_cfg, &cur, &n)) return 1;
+    return dir < 0 ? cur > 0 : cur < n - 1;
+}
+
 static void ps2cfg_cycle(App *a, int dir)
 {
     int cur = sf_clampi(a->panel_cfg.ps2cfg, 0, PS2CFG_COUNT - 1), i, d = dir == 0 ? 1 : dir;
@@ -2054,6 +2132,8 @@ static void panel_input(App *a)
     k = a->rows[a->row];
     if (a->panel == PANEL_DISC) {
         if (in->pressed & SFB_CROSS) { launch_disc(a, a->row); app_close_panel(a); }
+    } else if (a->panel == PANEL_PKGI) {         /* 1.6.5 */
+        if (in->pressed & SFB_CROSS) { int i = a->row; app_close_panel(a); launch_pkgi_at(a, i); }
     } else {
         /* 0.8.2: values change with <- / -> only; X opens a group or runs an action */
         if (k == ROW_G_PS2CFG) {
@@ -2158,6 +2238,41 @@ static void launch_xmb_id(App *a, const char *id, const char *name)
     app_request_exit(a, "launch");
 }
 
+/* 1.6.6: can Cover Flow Pro mount this game itself (no webMAN)? For now: a
+ * PS3 disc image (.iso, or .iso.0 and its parts) on the internal drive or a
+ * USB drive. Not NTFS drives (webMAN's index), PS2 images (HEN can't run
+ * them: they need to be PS2 Classics), PS1 images, folder games (yet). */
+static int own_mount_ok(const App *a, const LaunchReq *req)
+{
+    const char *p = req->path;
+    if (!a->host.own_mount || !p || req->installed || req->plat != PLAT_PS3) return 0;
+    if (strstr(p, ".ntfs[") || (strncmp(p, "/dev_hdd0/", 10) != 0 && strncmp(p, "/dev_usb", 8) != 0)) return 0;
+    return sf_ends_with_i(p, ".iso") || sf_ends_with_i(p, ".iso.0");
+}
+
+static void launch_own(App *a, const Game *g, const LaunchReq *req, const char *name)
+{
+    int rc;
+    if (!own_mount_ok(a, req)) {
+        log_printf("launch: %s \"%s\": Cover Flow Pro can't mount this kind of game itself yet", k_plat_name[req->plat], name);
+        app_show_toast(a, req->plat == PLAT_PS3 ? "This game needs webMAN MOD for now (Cover Flow Pro mounts PS3 ISOs)"
+                                                 : "PS1 and PS2 games need webMAN MOD for now");
+        return;
+    }
+    log_printf("launch: %s \"%s\": mounted by Cover Flow Pro (no webMAN); press X on the disc in the XMB", k_plat_name[req->plat], name);
+    rc = a->host.own_mount(req->plat, req->path);
+    if (rc != 0) {
+        log_printf("launch: mount failed (%d)", rc);
+        app_show_toast(a, "Couldn't mount this game (see the log)");
+        return;
+    }
+    sound_play(SND_CONFIRM);
+    sf_strlcpy(a->last_launch, name, sizeof(a->last_launch));
+    a->launched = 1;
+    note_played(a, g);
+    app_request_exit(a, "launch (mounted: the disc is in the XMB)");
+}
+
 static void launch_disc(App *a, int disc)
 {
     const Game *g = app_selected_game(a, a->tab);
@@ -2196,6 +2311,7 @@ static void launch_disc(App *a, int disc)
         launch_classic_xmb(a, g, name);
         return;
     }
+    if (a->settings.launcher == LAUNCHER_OWN) { launch_own(a, g, &req, name); return; }   /* 1.6.6 */
     memset(&wm, 0, sizeof(wm));
     if (a->host.read_wm_config) a->host.read_wm_config(&wm);
     if (launch_build(&req, &wm, cmd, sizeof(cmd)) != 0) {
@@ -2210,6 +2326,11 @@ static void launch_disc(App *a, int disc)
     if (req.plat == PLAT_PS2 && a->host.launch && !req.installed)
         ps2cfg_apply(a, path, lib_str(a->lib, d ? d->id : g->id), c.ps2cfg);
     if (!a->host.launch || a->host.launch(cmd) != 0) {
+        if (a->settings.launcher == LAUNCHER_AUTO && own_mount_ok(a, &req)) {   /* 1.6.6: no webMAN: mount it ourselves */
+            log_printf("launch: webMAN MOD didn't answer");
+            launch_own(a, g, &req, name);
+            return;
+        }
         app_show_toast(a, "Launching needs webMAN MOD running");
         return;
     }
@@ -2554,6 +2675,7 @@ static void animate(App *a, float dt)
         for (pt = 0; pt < TAB_COUNT; pt++)        /* 1.2: All Consoles keeps no other tab's covers, and isn't kept */
             cc_set_side(&a->covers, pt, a->view[pt].sel, (a->tab >= TAB_ALL || pt >= TAB_ALL) ? 0 : a->lib->tab[pt].count);
     }
+    cc_set_window(&a->covers, a->settings.flow_style == FLOW_STYLE_TILTED ? CC_TILTED_WINDOW : CC_MAIN_WINDOW);   /* 1.6.7 */
     cc_update(&a->covers, a->tab, a->view[a->tab].sel, a->lib->tab[a->tab].count);
 }
 
@@ -2634,6 +2756,12 @@ void app_update(App *a, uint32_t held, float dt)
         sound_play(SND_CLOSE);
         return;
     }
+    /* 1.6.7: the tooltip's clock: a panel open on a row, nothing pressed or held */
+    if (a->panel != PANEL_NONE && a->panel_open && !a->about && !a->osk_search && a->input.pressed == 0 &&
+        (a->input.held & (SFB_LEFT | SFB_RIGHT | SFB_UP | SFB_DOWN)) == 0)
+        a->help_idle += dt;
+    else
+        a->help_idle = 0.0f;
     if (a->osk_search) { }                        /* 1.5.0: the keyboard has the pad */
     else if (a->panel != PANEL_NONE) panel_input(a);
     else if (a->sect == SECT_PKGI) pkgi_input(a);

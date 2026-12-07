@@ -9,6 +9,7 @@
  *   (the 4th number was an RSX clock preset, removed in milestone 3)
  * The key is last on "game" lines so it may contain spaces, '=', etc. */
 #include "settings.h"
+#include "sound.h"   /* 1.6.7: SFX_STYLE_COUNT */
 #include "util.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -180,6 +181,8 @@ void settings_parse_line(Settings *s, const char *line_in)
         s->background = parse_int(val, 0, BG_COUNT - 1, BG_STAGE);   /* 1 = a picture: the app checks it exists */
     }
     else if (strcmp(key, "background_image") == 0) sf_strlcpy(s->bg_image, val, sizeof(s->bg_image));
+    else if (strcmp(key, "pkgi_id") == 0) sf_strlcpy(s->pkgi_id, val, sizeof(s->pkgi_id));
+    else if (strcmp(key, "launcher") == 0) s->launcher = parse_int(val, 0, LAUNCHER_COUNT - 1, LAUNCHER_AUTO);
     else if (strcmp(key, "ps2cfg_copy") == 0) settings_cfg_copy_add(s, (uint32_t)strtoul(val, NULL, 16));
     else if (strcmp(key, "ui_color") == 0) s->ui_color = parse_int(val, 0, UI_COLOR_COUNT - 1, UI_COLOR_BLUE);
     else if (strcmp(key, "reflections") == 0) s->reflections = parse_int(val, 0, 1, 1);
@@ -192,7 +195,7 @@ void settings_parse_line(Settings *s, const char *line_in)
     else if (strcmp(key, "all_flow") == 0) { s->all_flow = parse_int(val, 0, 1, 0); if (s->all_flow) s->ps3_only = 0; }
     else if (strcmp(key, "case_light") == 0) s->case_light = parse_int(val, 0, CASE_LIGHT_COUNT - 1, CASE_LIGHT_SOFT) != 0;   /* 1.2: Soft / Full = On */
     else if (strcmp(key, "ignore_the") == 0) s->ignore_the = 0;
-    else if (strcmp(key, "sfx_style") == 0) s->sfx_style = parse_int(val, 0, 4, 0);          /* 1.6.0 */
+    else if (strcmp(key, "sfx_style") == 0) s->sfx_style = parse_int(val, 0, SFX_STYLE_COUNT - 1, 0);          /* 1.6.0 */
     else if (strcmp(key, "music_src") == 0) s->music_src = parse_int(val, 0, MUSIC_SRC_COUNT - 1, MUSIC_SRC_BOTH);
     else if (strcmp(key, "theme") == 0) s->theme = parse_int(val, 0, THEME_COUNT - 1, THEME_OFF);   /* 1.5.8: the setting is gone: names sort as they are */
     else if (strcmp(key, "flow_style") == 0) s->flow_style = parse_int(val, 0, FLOW_STYLE_COUNT - 1, 0);   /* 1.4.2 */
@@ -239,6 +242,7 @@ int settings_save(const Settings *s, const char *path)
     fprintf(f, "sfx_volume=%d\n", s->sfx_volume);
     fprintf(f, "background2=%d\n", s->background);
     if (s->bg_image[0] && !strchr(s->bg_image, '\n')) fprintf(f, "background_image=%s\n", s->bg_image);
+    if (s->pkgi_id[0] && !strchr(s->pkgi_id, '\n')) fprintf(f, "pkgi_id=%s\n", s->pkgi_id);
     fprintf(f, "ui_color=%d\n", s->ui_color);
     fprintf(f, "custom_cases=%d\n", s->cases);
     fprintf(f, "reflections=%d\n", s->reflections);
@@ -254,6 +258,7 @@ int settings_save(const Settings *s, const char *path)
     fprintf(f, "flow_style=%d\n", s->flow_style);
     fprintf(f, "case_light=%d\n", s->case_light);
     fprintf(f, "xmb_top=%d\n", s->xmb_top);
+    fprintf(f, "launcher=%d\n", s->launcher);
     fprintf(f, "buttons=%s\n", s->buttons);
     fprintf(f, "last_tab=%d\n", s->last_tab);
     for (p = 0; p < TAB_COUNT; p++)

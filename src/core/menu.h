@@ -26,10 +26,12 @@ typedef enum {
      * System; ROW_FG_SOUND is no longer shown */
     ROW_FG_LOOK, ROW_FG_SOUND, ROW_FG_GAMES, ROW_FG_SYSTEM,
     /* Choose Disc (multi-disc games): row i = disc i */
-    ROW_D_DISC
+    ROW_D_DISC,
+    ROW_P_PKGI,                            /* 1.6.5: Choose PKGi: row i = the i-th PKGi found */
+    ROW_F_LAUNCHER                         /* 1.6.6: Game Library: Start Games With (Auto / webMAN MOD / Cover Flow Pro) */
 } RowKind;
 
-enum { PANEL_NONE = 0, PANEL_GAME = 1, PANEL_FLOW = 2, PANEL_DISC = 3 };
+enum { PANEL_NONE = 0, PANEL_GAME = 1, PANEL_FLOW = 2, PANEL_DISC = 3, PANEL_PKGI = 4 };
 
 #define MENU_MAX_ROWS 20
 
@@ -77,6 +79,12 @@ void menu_value_text(RowKind k, int plat, const Settings *s, const GameCfg *g, c
 /* Change a value: dir = -1 / +1 (left/right), or 0 for ✖ (cycle forward /
  * activate). Returns a MENU_FX_* code. */
 int  menu_change(RowKind k, int plat, int dir, Settings *s, GameCfg *g);
+/* 1.6.7: one or two sentences on what a row does (its tooltip); NULL if none */
+const char *menu_help(RowKind k);
+#define TOOLTIP_DELAY 6.0f   /* seconds on a row with no button pressed before its tooltip shows */
+/* 1.6.7: where a value row stands in its list (they don't wrap): *cur of
+ * *n; 0 if the row has no such list (a switch, an action, a slider) */
+int  menu_value_pos(RowKind k, int plat, const Settings *s, const GameCfg *g, int *cur, int *n);
 
 /* 0.8.0, for drawing the values: an on/off row (0 / 1), else -1 */
 int  menu_toggle(RowKind k, const Settings *s);

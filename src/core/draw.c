@@ -534,18 +534,29 @@ void d_text_down(const Font *f, const float q[8], float k, float cap_k, float t0
         float sh = room / (len * ul);
         if (sh >= 0.70f) { ua *= sh; ul *= sh; }
         else {                                     /* cut: as much as fits at 70%, then … */
-            size_t n = strlen(s), cut = n;
+            /* 1.6.7: measured in one pass: the longest start of the name that
+             * ends on a letter (not a space) and fits with the ellipsis. It
+             * was cut a letter at a time, measuring the whole name again each
+             * time (quadratic: a long name cost hundreds of glyph look-ups,
+             * and the Tilted shelves now show dozens of spines) */
+            size_t n = strlen(s), nmax = n > sizeof(buf) - 4 ? sizeof(buf) - 4 : n, cut = 0, b;
+            const char *pp = s;
+            float acc = 0.0f, ell, limit;
             ua *= 0.70f; ul *= 0.70f;
-            if (n > sizeof(buf) - 4) n = cut = sizeof(buf) - 4;
-            while (cut > 0) {
-                cut--;
-                while (cut > 0 && ((unsigned char)s[cut] & 0xC0) == 0x80) cut--;
-                memcpy(buf, s, cut);
-                while (cut > 0 && buf[cut - 1] == ' ') cut--;
-                memcpy(buf + cut, "\xE2\x80\xA6", 4);        /* U+2026 + NUL */
-                if (text_width_n(f, (float)f->px, buf, strlen(buf)) * g_scr.pa * ul <= room) break;
+            ell = font_glyph(f, 0x2026u)->adv;
+            limit = room / ul;
+            while (pp < s + nmax && *pp) {
+                uint32_t cp = sf_utf8_next(&pp);
+                b = (size_t)(pp - s);
+                if (b >= nmax) break;               /* the whole name (or the buffer's worth): too long */
+                acc += font_glyph(f, cp)->adv;
+                if (cp == ' ') continue;
+                if (acc + ell > limit) break;
+                cut = b;
             }
             if (cut == 0) return;
+            memcpy(buf, s, cut);
+            memcpy(buf + cut, "\xE2\x80\xA6", 4);            /* U+2026 + NUL */
             s = buf;
         }
     }

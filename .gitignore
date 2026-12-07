@@ -7,6 +7,7 @@ ps3dev/
 *.map
 preview/*.ppm
 __pycache__/
+helper/build/
 
 # local previews and test renders
 /preview/

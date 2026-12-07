@@ -10,6 +10,10 @@
 /* Per-game tri-state for auto-play */
 enum { AP_DEFAULT = 0, AP_ON = 1, AP_OFF = 2 };
 /* Background styles (values are stored in settings.ini; keep them stable) */
+/* 1.6.6: who mounts and starts games. Auto: webMAN MOD when it answers,
+ * else Cover Flow Pro itself (the games it can mount on its own) */
+enum { LAUNCHER_AUTO = 0, LAUNCHER_WEBMAN = 1, LAUNCHER_OWN = 2, LAUNCHER_COUNT = 3 };
+
 /* 1 = one of the user's own pictures (0.7.0; settings.bg_image names it) */
 enum { BG_ANIMATED = 0 /* "Drift" */, BG_CUSTOM = 1, BG_AURORA = 2, BG_FIREFLIES = 3,
        BG_RIBBONS = 4, BG_HALO = 5, BG_TWILIGHT = 6, BG_STAGE = 7, BG_COUNT = 8 };
@@ -72,6 +76,8 @@ typedef struct {
     int theme;               /* 1.6.0: THEME_*, default Off */
     char buttons[16];        /* 1.4.0: the button mapping (ctl.h), "0123456789" = as printed on the controller */
     char bg_image[128];      /* BG_CUSTOM: file name in the backgrounds folder */
+    char pkgi_id[16];        /* 1.6.5: the PKGi last started (title ID), when there are several */
+    int launcher;            /* 1.6.6: LAUNCHER_*: who mounts and starts games, default Auto */
     int last_tab;            /* 0..2 */
     char last_key[TAB_COUNT][SET_KEY_MAX];   /* 1.2: [TAB_ALL] for the All Consoles flow */
     char recent[SET_RECENT_MAX][SET_KEY_MAX];  /* 1.5.0: the games launched lately, newest first */

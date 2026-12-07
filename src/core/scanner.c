@@ -354,7 +354,42 @@ int scanner_installed_kind(const unsigned char *sfo, size_t len, char *title, si
     return title[0] ? plat : -1;
 }
 
-/* 1.2: /dev_hdd0/game/<ID>/PARAM.SFO for each folder */
+static int has_pkgi(const char *s)                  /* "pkgi" in any case */
+{
+    size_t i;
+    for (i = 0; s[i] && s[i + 1] && s[i + 2] && s[i + 3]; i++)
+        if ((s[i] | 32) == 'p' && (s[i + 1] | 32) == 'k' && (s[i + 2] | 32) == 'g' && (s[i + 3] | 32) == 'i') return 1;
+    return 0;
+}
+
+int scanner_pkgi_kind(const unsigned char *sfo, size_t len, char *id, size_t icap, char *title, size_t tcap, char *ver, size_t vcap)
+{
+    char cat[16], raw[128];
+    size_t i, o = 0;
+    if (icap) id[0] = '\0';
+    if (tcap) title[0] = '\0';
+    if (vcap) ver[0] = '\0';
+    if (sfo_get_str(sfo, len, "TITLE_ID", id, icap) != 0 || !id[0]) return 0;
+    if (strcmp(id, SELF_TITLE_ID) == 0) return 0;
+    if (sfo_get_str(sfo, len, "TITLE", raw, sizeof(raw)) != 0) raw[0] = '\0';
+    if (!has_pkgi(id) && !has_pkgi(raw)) return 0;
+    if (sfo_get_str(sfo, len, "CATEGORY", cat, sizeof(cat)) == 0 && strcmp(cat, "GD") == 0) return 0;   /* its data, not the app */
+    for (i = 0; raw[i] && o + 1 < tcap; i++) {      /* one line */
+        unsigned char c = (unsigned char)raw[i];
+        if (c < 32) { if (o > 0 && title[o - 1] != ' ') title[o++] = ' '; continue; }
+        title[o++] = (char)c;
+    }
+    while (o > 0 && title[o - 1] == ' ') o--;
+    if (tcap) title[o] = '\0';
+    if (tcap && !title[0]) sf_strlcpy(title, "PKGi", tcap);
+    if (vcap && sfo_get_str(sfo, len, "APP_VER", ver, vcap) == 0) {
+        if (ver[0] == '0' && ver[1] >= '0' && ver[1] <= '9') memmove(ver, ver + 1, strlen(ver));   /* 01.30 -> 1.30 */
+    } else if (vcap) ver[0] = '\0';
+    return 1;
+}
+
+/* 1.2: /dev_hdd0/game/<ID>/PARAM.SFO for each folder. 1.6.5: and the PKGi
+ * apps among them (whatever their folder is called) */
 static void scan_installed(Scanner *s, Library *lib, const char *dir, int n)
 {
     int i, found = 0, read = 0;
@@ -363,11 +398,20 @@ static void scan_installed(Scanner *s, Library *lib, const char *dir, int n)
     for (i = 0; i < n; i++) {
         const FsEntry *e = &s_ent[i];
         int got, plat;
-        if (!e->is_dir || e->name[0] == '.' || strlen(e->name) != 9) continue;
+        if (!e->is_dir || e->name[0] == '.') continue;
         if (!join(path, sizeof(path), dir, e->name) || !join(sfo, sizeof(sfo), path, "PARAM.SFO")) continue;
         got = s->rd(s->rd_ctx, sfo, 0, s_ntfs_buf, sizeof(s_ntfs_buf));
         read++;
         if (got <= 0) continue;
+        if (s->npkgi < SCAN_PKGI_MAX) {
+            ScanPkgi *p = &s->pkgi[s->npkgi];
+            if (scanner_pkgi_kind(s_ntfs_buf, (size_t)got, p->id, sizeof(p->id), p->title, sizeof(p->title), p->ver, sizeof(p->ver))) {
+                log_printf("scan: PKGi: %s \"%s\" %s (%s)", p->id, p->title, p->ver, path);
+                s->npkgi++;
+                continue;
+            }
+        }
+        if (strlen(e->name) != 9) continue;           /* games: in title-ID folders */
         plat = scanner_installed_kind(s_ntfs_buf, (size_t)got, title, sizeof(title), id, sizeof(id));
         if (plat < 0) continue;
         scanner_tidy_title(title);

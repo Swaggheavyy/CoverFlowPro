@@ -18,7 +18,7 @@
 #include "details.h"
 
 #define APP_NAME        "Cover Flow Pro"
-#define APP_VERSION     "1.6.5"
+#define APP_VERSION     "1.6.7"
 
 #define LOAD_MIN_TIME   5.0f    /* startup loading screen stays at least this long: many monitors stay black
                                    for 2-3 s after the PS3 switches video mode. Not skippable. */
@@ -76,6 +76,10 @@ typedef struct {
     /* optional: ask the system to power off cleanly; return 0 if it accepted
      * (the app then exits to let the shutdown proceed) */
     int (*power_off)(void);
+    /* 1.6.6: optional: mount a game itself (the Cobra API, no webMAN): only
+     * disc images it can handle (own_mount_ok in app.c); 0 = mounted, then
+     * the app exits to the XMB, where the disc shows and the user presses X */
+    int (*own_mount)(int plat, const char *path);
     /* optional: real cover art (worker thread already running). NULL = placeholders */
     CoverLoader *covers;
     /* 0.9.2: GET a URL (Download Missing Covers); NULL = not available */
@@ -158,7 +162,7 @@ enum { BAR_PS1 = 0, BAR_PS2 = 1, BAR_PS3 = 2, BAR_ALL = 3, BAR_PKGI = 4, BAR_WEB
        BAR_SEARCH = 7,   /* 1.5.0: the last search's results (a magnifier and the words, before the star) */
        BAR_MAX = 8 };
 #define SECT_ANIM_TIME 0.35f
-#define PKGI_ID   "NP00PKGI3"                         /* PKGi PS3 (the RUS MOD 1.30 the user picked) */
+#define PKGI_ID   "NP00PKGI3"                         /* PKGi PS3's own ID (bucanero's and most forks); 1.6.5: any PKGi is found */
 #define PKGI_DIR  "/dev_hdd0/game/" PKGI_ID
 #define HIDE_UI_TIME      0.35f  /* the cover flow's UI fades out / in (Hide Cover Flow UI) */
 #define GLIDE_BRAKE       7.0f   /* 1/s: near an end the speed is at most this x the games left ... */
@@ -216,7 +220,10 @@ typedef struct {
     int sect, sect_prev, sect_dir;   /* 1.3.0: SECT_*: games, PKGi or the Web */
     float sect_anim;                 /* 0..1, 1 = finished */
     int pkgi_installed, pkgi_tex, pkgi_w, pkgi_h;
-    char pkgi_title[64], pkgi_ver[16];
+    char pkgi_title[64], pkgi_ver[16];       /* the PKGi shown (pkgi_cur) */
+    ScanPkgi pkgi[SCAN_PKGI_MAX];            /* 1.6.5: every PKGi installed (any fork) */
+    int pkgi_n, pkgi_cur;
+    float help_idle;                         /* 1.6.7: seconds a panel row has stayed put, no button pressed (its tooltip) */
     float tab_anim;         /* 0..1, 1 = finished */
     Spring tab_hl;          /* active pill position (tab index units) */
     TabView view[TAB_COUNT];     /* 1.2: [TAB_ALL] = the All Consoles flow */
@@ -330,6 +337,9 @@ float music_gain(int percent);
 void app_row_value(const App *a, RowKind k, char *out, size_t cap);   /* Music Volume setting -> music_set_volume() */
 /* Save settings now (also called on exit). */
 void app_save(App *a);
+/* 1.6.7: can the selected value row move that way (dir -1 / +1)? Its
+ * arrow shows only then. Unknown rows: yes. */
+int app_row_can_change(const App *a, RowKind k, int dir);
 
 /* Helpers used by ui.c and tests */
 const Game *app_selected_game(const App *a, int tab);

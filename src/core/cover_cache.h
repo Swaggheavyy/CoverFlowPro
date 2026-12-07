@@ -17,6 +17,7 @@
 #define CC_MAX_SLOTS        64
 #define CC_DEFAULT_BUDGET   64     /* slots in use */
 #define CC_MAIN_WINDOW      30     /* games kept around the selection of the shown tab */
+#define CC_TILTED_WINDOW    60     /* 1.6.7: Tilted: the shelves run to the screen's edges (60 cases, from the 64) */
 #define CC_SIDE_WINDOW      15     /* ...and around the selection of each other tab, so a
                                       tab switch shows covers at once */
 #define CC_TABS             6      /* 1.2: the three consoles + All Consoles; 1.5.0: + Favorites, Search */
@@ -62,6 +63,8 @@ void cc_forget(CoverCache *cc, int tab, int index);
  * loading at most CC_LOADS_PER_FRAME new ones (nearest first) and evicting
  * the least useful (other tab, then farthest, then least recently used). */
 void cc_update(CoverCache *cc, int tab, int center, int count);
+/* 1.6.7: how many games around the selection are kept (at most the budget) */
+void cc_set_window(CoverCache *cc, int window);
 /* Slot holding (tab, index) or -1. Touches it. */
 int  cc_lookup(CoverCache *cc, int tab, int index);
 int  cc_resident_count(const CoverCache *cc);

@@ -35,7 +35,7 @@ static const RowKind k_g_look[] = { ROW_F_THEME, ROW_F_BACKGROUND, ROW_F_UI_COLO
                                     ROW_F_HIDE_UI, ROW_F_SFX, ROW_F_SFX_STYLE, ROW_F_VOLUME, ROW_F_MUSIC_SRC, ROW_F_SHUFFLE,
                                     ROW_F_CONTROLS };   /* 1.6.0: Theme, Sound Style, Music */
 static const RowKind k_g_games[] = { ROW_F_AUTOPLAY, ROW_F_OFFLINE, ROW_F_CONSOLES, ROW_F_FLOW_STYLE, ROW_F_SHOW_HIDDEN,   /* 1.5.8: no Ignore "The" */
-                                     ROW_F_RESCAN };   /* 1.4.2: Flow Style */   /* 1.3.0: Rescan also downloads missing covers */
+                                     ROW_F_LAUNCHER, ROW_F_RESCAN };   /* 1.6.6: Start Games With */   /* 1.4.2: Flow Style */   /* 1.3.0: Rescan also downloads missing covers */
 static const RowKind k_g_system[] = { ROW_F_FILES, ROW_F_SLEEP, ROW_F_XMB_TOP, ROW_F_STORAGE };   /* 1.4.0: File Manager first */
 
 static const RowKind *group_list(RowKind g, int *n)
@@ -103,6 +103,8 @@ const char *menu_label(RowKind k)
     case ROW_F_BACKGROUND: return "Background";
     case ROW_F_UI_COLOR: return "UI Color";
     case ROW_D_DISC: return "Disc";
+    case ROW_P_PKGI: return "PKGi";
+    case ROW_F_LAUNCHER: return "Start Games With";
     case ROW_F_INFO: return "Show Game Info";
     case ROW_F_CASES: return "Game Cases";        /* 0.8.7: was Custom Cases */
     case ROW_F_REFLECT: return "Reflections";
@@ -123,7 +125,7 @@ const char *menu_label(RowKind k)
 
 int menu_is_action(RowKind k)
 {
-    return k == ROW_D_DISC || menu_is_group(k) || k == ROW_F_COVERS || k == ROW_F_RESCAN || k == ROW_F_QUIT || k == ROW_F_POWEROFF || k == ROW_F_ABOUT || k == ROW_F_STORAGE ||
+    return k == ROW_D_DISC || k == ROW_P_PKGI || menu_is_group(k) || k == ROW_F_COVERS || k == ROW_F_RESCAN || k == ROW_F_QUIT || k == ROW_F_POWEROFF || k == ROW_F_ABOUT || k == ROW_F_STORAGE ||
            k == ROW_F_CONTROLS || k == ROW_F_FILES || k == ROW_G_LAUNCH || k == ROW_G_DETAILS;
 }
 
@@ -176,6 +178,12 @@ void menu_value_text(RowKind k, int plat, const Settings *s, const GameCfg *g, c
     out[0] = '\0';
     switch (k) {
     case ROW_D_DISC: break;          /* drawn by ui.c from the disc list */
+    case ROW_P_PKGI: break;          /* drawn by ui.c from the PKGi list */
+    case ROW_F_LAUNCHER: {
+        static const char *const n[LAUNCHER_COUNT] = { "Auto", "webMAN MOD", "Cover Flow Pro" };
+        sf_strlcpy(out, n[sf_clampi(s->launcher, 0, LAUNCHER_COUNT - 1)], cap);
+        break;
+    }
     case ROW_G_AUTOPLAY:
         if (g->autoplay == AP_ON) sf_strlcpy(out, "On", cap);
         else if (g->autoplay == AP_OFF) sf_strlcpy(out, "Off", cap);
@@ -260,6 +268,85 @@ static int cycle(int v, int n, int dir)
 
 static int menu_change_raw(RowKind k, int plat, int dir, Settings *s, GameCfg *g);
 
+/* 1.6.7: what each setting does, for the tooltip a row gets after
+ * TOOLTIP_DELAY seconds with no button pressed (ui.c). NULL: none. */
+const char *menu_help(RowKind k)
+{
+    switch (k) {
+    case ROW_FG_LOOK: return "How the cover flow looks and sounds: theme, background, colours, cases, sound effects and music.";
+    case ROW_FG_SOUND: return "Music and sound effects.";
+    case ROW_FG_GAMES: return "How your games are listed and started: Auto-Play, consoles, flow style, hidden games and rescanning.";
+    case ROW_FG_SYSTEM: return "The File Manager, Sleep Mode, pinning Cover Flow Pro to the top of the XMB, and storage.";
+    case ROW_F_CONTROLS: return "Remap the controller's buttons for the cover flow. Menus always keep Cross to select and Circle to go back.";
+    case ROW_F_FLOW_STYLE: return "How the games are laid out: Floor, Flat, a Tilted shelf of spines, or a Carousel. Match Background picks one that suits the background.";
+    case ROW_F_THEME: return "A ready-made look that sets the background, UI colour, sound style and music together. Off keeps your own choices.";
+    case ROW_F_SFX_STYLE: return "The sounds the menus make: the PS3's own XMB sounds, or one of Cover Flow Pro's sound styles.";
+    case ROW_F_MUSIC_SRC: return "Where the background music comes from: the built-in stations, your own songs in the music folder, or both.";
+    case ROW_F_FILES: return "Browse the PS3's drives and install .pkg files.";
+    case ROW_G_LAUNCH: return "Start this game.";
+    case ROW_G_CATEGORY: return "Which console's tab this game shows in.";
+    case ROW_G_FAVORITE: return "Add this game to the Favorites tab (the star).";
+    case ROW_G_DETAILS: return "Read about this game (from Wikipedia).";
+    case ROW_G_AUTOPLAY: return "Start this game as soon as it's mounted. Default follows Game Library > Auto-Play.";
+    case ROW_G_EMULATOR: return "Which emulator runs this game: the standard one, or Netemu for games that run better on it.";
+    case ROW_G_OFFLINE: return "Block the network while this game runs (no updates or online checks). Default follows Game Library > Offline Mode.";
+    case ROW_G_PS2CFG: return "A compatibility fix for this PS2 game, if one exists. Auto lets webMAN MOD pick one.";
+    case ROW_G_HIDE: return "Hide this game from the cover flow. Game Library > Show Hidden Games brings it back.";
+    case ROW_F_SHOW_HIDDEN: return "Show the games you've hidden, so you can unhide them.";
+    case ROW_F_PS3_ONLY: return "Show only the PS3 tab.";
+    case ROW_F_CONSOLES: return "Separate Tabs gives each console its own tab; All in One Flow puts every game in one flow; PS3 Only hides PS1 and PS2 games.";
+    case ROW_F_AUTOPLAY: return "Start games as soon as they're mounted. Off: the game waits in the XMB's disc slot for you to press Cross.";
+    case ROW_F_OFFLINE: return "Block the network while games run (no updates or online checks). Each game can change this in Game Settings.";
+    case ROW_F_SFX: return "How loud the menu sounds are.";
+    case ROW_F_VOLUME: return "How loud the background music is.";
+    case ROW_F_SHUFFLE: return "Play the music in a random order.";
+    case ROW_F_BACKGROUND: return "What's behind the cover flow: an animated scene or a picture. Add your own pictures from the Web tab or the backgrounds folder.";
+    case ROW_F_UI_COLOR: return "The colour of the highlights, outlines and the selected tab.";
+    case ROW_F_LAUNCHER: return "Who mounts and starts games. Auto uses webMAN MOD when it's installed, and Cover Flow Pro's own when it isn't.";
+    case ROW_F_INFO: return "Show the game's name and details under the cover.";
+    case ROW_F_CASES: return "Show covers in 3D game cases (PS1 jewel case, PS2 DVD case, PS3 Blu-ray case) instead of flat art.";
+    case ROW_F_REFLECT: return "Show the cases' reflections on the floor.";
+    case ROW_F_CASE_LIGHT: return "A soft shine that moves over the selected case.";
+    case ROW_F_SLEEP: return "Dim the screen after this long without a button press. Any button wakes it.";
+    case ROW_F_COVERS: return "Download covers for games that don't have one yet.";
+    case ROW_F_IGNORE_THE: return "Sort \"The Last of Us\" under L instead of T.";
+    case ROW_F_XMB_TOP: return "Keep Cover Flow Pro at the top of the XMB's Game column.";
+    case ROW_F_RESCAN: return "Look for new games on every drive, and download any missing covers.";
+    case ROW_F_ABOUT: return "The version, credits and links.";
+    case ROW_F_HIDE_UI: return "Show only the cases: no tabs, title or buttons.";
+    case ROW_F_STORAGE: return "How much space your games take up, by console.";
+    case ROW_F_QUIT: return "Close Cover Flow Pro and go back to the XMB.";
+    case ROW_F_POWEROFF: return "Turn the PS3 off.";
+    default: return NULL;
+    }
+}
+
+int menu_value_pos(RowKind k, int plat, const Settings *s, const GameCfg *g, int *cur, int *n)
+{
+    *cur = 0; *n = 0;
+    switch (k) {
+    case ROW_F_LAUNCHER: *n = LAUNCHER_COUNT; *cur = sf_clampi(s->launcher, 0, LAUNCHER_COUNT - 1); return 1;
+    case ROW_F_THEME: *n = THEME_COUNT; *cur = sf_clampi(s->theme, 0, THEME_COUNT - 1); return 1;
+    case ROW_F_SFX_STYLE: *n = SFX_STYLE_COUNT; *cur = sf_clampi(s->sfx_style, 0, SFX_STYLE_COUNT - 1); return 1;
+    case ROW_F_MUSIC_SRC: *n = MUSIC_SRC_COUNT; *cur = sf_clampi(s->music_src, 0, MUSIC_SRC_COUNT - 1); return 1;
+    case ROW_F_FLOW_STYLE: *n = FLOW_STYLE_COUNT; *cur = sf_clampi(s->flow_style, 0, FLOW_STYLE_COUNT - 1); return 1;
+    case ROW_F_CONSOLES: *n = 3; *cur = s->ps3_only ? 2 : s->all_flow ? 1 : 0; return 1;
+    case ROW_F_UI_COLOR: *n = UI_COLOR_COUNT; *cur = settings_color_place(s->ui_color); return 1;
+    case ROW_F_SLEEP: {
+        static const int steps[] = { 0, 1, 5, 10, 15, 30, 60 };
+        int i;
+        *n = (int)(sizeof(steps) / sizeof(steps[0]));
+        for (i = 0; i < *n; i++) if (steps[i] == s->sleep_min) *cur = i;
+        return 1;
+    }
+    case ROW_G_AUTOPLAY: if (!g) return 0; *n = 3; *cur = sf_clampi(g->autoplay, 0, 2); return 1;
+    case ROW_G_OFFLINE: if (!g) return 0; *n = 3; *cur = sf_clampi(g->offline, 0, 2); return 1;
+    case ROW_G_EMULATOR: if (!g) return 0; *n = 2; *cur = g->emulator ? 1 : 0; return 1;
+    case ROW_G_CATEGORY: if (!g) return 0; *n = PLAT_COUNT; *cur = menu_category(plat, g); return 1;
+    default: return 0;
+    }
+}
+
 int menu_change(RowKind k, int plat, int dir, Settings *s, GameCfg *g)
 {
     char before[64], after[64];
@@ -278,6 +365,8 @@ static int menu_change_raw(RowKind k, int plat, int dir, Settings *s, GameCfg *g
     (void)plat;
     switch (k) {
     case ROW_D_DISC: return MENU_FX_NONE;   /* handled by the app (launch that disc) */
+    case ROW_P_PKGI: return MENU_FX_NONE;   /* handled by the app (start that PKGi) */
+    case ROW_F_LAUNCHER: s->launcher = cycle(sf_clampi(s->launcher, 0, LAUNCHER_COUNT - 1), LAUNCHER_COUNT, dir); return MENU_FX_CHANGED;
     case ROW_G_AUTOPLAY: g->autoplay = (signed char)cycle(g->autoplay, 3, dir); return MENU_FX_CHANGED;
     case ROW_G_EMULATOR: g->emulator = (signed char)cycle(g->emulator, 2, dir); return MENU_FX_CHANGED;
     case ROW_G_OFFLINE: g->offline = (signed char)cycle(g->offline, 3, dir); return MENU_FX_CHANGED;
